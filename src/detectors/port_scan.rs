@@ -268,7 +268,7 @@ impl Detector for PortScanDetector {
         let now = pkt.timestamp_us;
 
         self.inspect_count = self.inspect_count.wrapping_add(1);
-        if self.inspect_count % EVICT_INTERVAL_INSPECTS == 0 {
+        if self.inspect_count.is_multiple_of(EVICT_INTERVAL_INSPECTS) {
             self.evict_expired(now);
         }
 

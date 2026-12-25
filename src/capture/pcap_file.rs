@@ -203,7 +203,7 @@ impl<R: Read> PcapFileReader<R> {
                 _ => return Err(CaptureError::InvalidMagic(bom)),
             };
             let total_len = read_u32(&shb_head[0..4], big_endian) as usize;
-            if !(28..=MAX_PCAPNG_BLOCK_LEN).contains(&total_len) || total_len % 4 != 0 {
+            if !(28..=MAX_PCAPNG_BLOCK_LEN).contains(&total_len) || !total_len.is_multiple_of(4) {
                 return Err(CaptureError::Io(io::Error::new(
                     io::ErrorKind::InvalidData,
                     format!("invalid PCAPNG SHB block length: {total_len}"),
@@ -364,7 +364,8 @@ impl<R: Read> PcapFileReader<R> {
                     _ => return Err(CaptureError::InvalidMagic(bom)),
                 };
                 let total_len = read_u32(&blk_head[4..8], big_endian) as usize;
-                if !(28..=MAX_PCAPNG_BLOCK_LEN).contains(&total_len) || total_len % 4 != 0 {
+                if !(28..=MAX_PCAPNG_BLOCK_LEN).contains(&total_len) || !total_len.is_multiple_of(4)
+                {
                     return Err(CaptureError::Io(io::Error::new(
                         io::ErrorKind::InvalidData,
                         format!("invalid PCAPNG SHB block length: {total_len}"),
@@ -395,7 +396,7 @@ impl<R: Read> PcapFileReader<R> {
 
             let block_type = read_u32(&blk_head[0..4], self.big_endian);
             let total_len = read_u32(&blk_head[4..8], self.big_endian) as usize;
-            if !(12..=MAX_PCAPNG_BLOCK_LEN).contains(&total_len) || total_len % 4 != 0 {
+            if !(12..=MAX_PCAPNG_BLOCK_LEN).contains(&total_len) || !total_len.is_multiple_of(4) {
                 return Err(CaptureError::Io(io::Error::new(
                     io::ErrorKind::InvalidData,
                     format!("invalid PCAPNG block length: {total_len}"),

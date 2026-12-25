@@ -69,14 +69,15 @@ Out of the box, Wirewarden makes zero outbound network requests. There is no tel
 
 Grab the latest archive from the [Releases page](https://github.com/GorkemKK/wirewarden/releases/latest).
 
-On **Windows**, extract `wirewarden-v0.1.2-x86_64-pc-windows-msvc.zip` and double-click `wirewarden.exe`. It picks a free local port (`127.0.0.1:8080-8095`), creates `wirewarden.db`, and opens the dashboard in your browser automatically. No installer or Npcap needed.
+On **Windows**, extract `wirewarden-v0.1.3-x86_64-pc-windows-msvc.zip` and double-click `wirewarden.exe`. It picks a free local port (`127.0.0.1:8080-8095`), creates `wirewarden.db`, and opens the dashboard in your browser automatically. No installer or Npcap needed.
 
 Note on Windows SmartScreen: because this is an open-source project without a paid code-signing certificate, Windows might show a "Windows protected your PC" warning on the first launch. Click **More info** and then **Run anyway**.
 
-On **Linux**, extract the release tarball (built with `--features live-capture`) and run it directly or install `deploy/wirewarden.service`:
+On **Linux**, install the runtime `libpcap` library on Debian/Ubuntu, extract the release tarball (built with `--features live-capture`), and run it directly or install `deploy/wirewarden.service`:
 
 ```bash
-tar -xzf wirewarden-v0.1.2-x86_64-unknown-linux-gnu.tar.gz
+sudo apt install libpcap0.8
+tar -xzf wirewarden-v0.1.3-x86_64-unknown-linux-gnu.tar.gz
 ./wirewarden serve --interface eth0 --db wirewarden.db --port 8080 --config wirewarden.toml
 ```
 
@@ -127,7 +128,7 @@ dst_ports = [22]
 
 ### Building from source
 
-You need Rust (`rustup`, 1.78+). On Linux with live capture, also install `libpcap-dev`.
+You need Rust (`rustup`, 1.88+). On Linux with live capture, also install `libpcap-dev`.
 
 ```bash
 git clone https://github.com/GorkemKK/wirewarden.git

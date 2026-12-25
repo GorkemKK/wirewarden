@@ -106,7 +106,7 @@ fn unescaped_dot_positions(domain: &str) -> Vec<usize> {
                 backslashes += 1;
                 j -= 1;
             }
-            if backslashes % 2 == 0 {
+            if backslashes.is_multiple_of(2) {
                 positions.push(i);
             }
         }
@@ -194,7 +194,7 @@ impl Detector for DnsTunnelingDetector {
     fn inspect(&mut self, pkt: &ParsedPacket, _flow: &FlowRecord) -> Option<Alert> {
         let now = pkt.timestamp_us;
         self.inspect_count = self.inspect_count.wrapping_add(1);
-        if self.inspect_count % EVICT_INTERVAL_INSPECTS == 0 {
+        if self.inspect_count.is_multiple_of(EVICT_INTERVAL_INSPECTS) {
             self.evict_expired(now);
         }
 

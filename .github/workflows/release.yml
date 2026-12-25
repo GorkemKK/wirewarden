@@ -74,7 +74,7 @@ jobs:
           $zipPath = "dist/$pkg.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
           $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
-          "$hash  $pkg.zip" | Set-Content -Path "$zipPath.sha256" -NoNewline -Encoding ascii
+          "$hash  $pkg.zip" | Set-Content -Path "$zipPath.sha256" -Encoding ascii
           Remove-Item -Recurse -Force $stage
 
       - name: Upload release assets
@@ -103,7 +103,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat dist/*.sha256 > dist/SHA256SUMS.txt
+          awk '{ gsub(/\r$/, ""); print }' dist/*.sha256 > dist/SHA256SUMS.txt
           rm -f dist/*.sha256
 
       - name: Create GitHub Release

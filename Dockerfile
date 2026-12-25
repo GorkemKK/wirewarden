@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM rust:1.85-bookworm AS builder
+FROM rust:1-bookworm AS builder
 
 WORKDIR /app
 
@@ -33,8 +33,8 @@ WORKDIR /data
 VOLUME ["/data"]
 EXPOSE 8080
 
-# Note: The dashboard has no built-in authentication. When running in Docker,
-# publish the port on loopback (`-p 127.0.0.1:8080:8080`) or place it behind
-# an authenticating reverse proxy.
+# Note: Binding to 0.0.0.0 enables mandatory token auth (set WIREWARDEN_AUTH_TOKEN
+# or check container logs for the auto-generated token). Publish on loopback
+# (`-p 127.0.0.1:8080:8080`) or place behind an HTTPS reverse proxy.
 ENTRYPOINT ["wirewarden"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8080", "--db", "/data/wirewarden.db"]

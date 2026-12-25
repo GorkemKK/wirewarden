@@ -54,3 +54,11 @@ jobs:
       - run: cargo check --all-targets --features live-capture --locked
       - run: cargo clippy --all-targets --features live-capture -- -D warnings
       - run: cargo test --features live-capture --locked
+
+  docker:
+    name: Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -t wirewarden:ci .
