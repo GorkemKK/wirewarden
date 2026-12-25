@@ -190,12 +190,15 @@ fn read_arp_entries() -> Vec<(IpAddr, String)> {
                 return parsed;
             }
         }
-        if let Ok(output) = Command::new("arp").arg("-an").output() {
-            if output.status.success() {
-                let parsed = parse_arp_table(&String::from_utf8_lossy(&output.stdout));
-                if !parsed.is_empty() {
-                    return parsed;
-                }
+        if let Some(output) = Command::new("arp")
+            .arg("-an")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+        {
+            let parsed = parse_arp_table(&String::from_utf8_lossy(&output.stdout));
+            if !parsed.is_empty() {
+                return parsed;
             }
         }
     }
@@ -260,25 +263,23 @@ fn detect_default_gateway() -> Option<Ipv4Addr> {
     }
     #[cfg(not(windows))]
     {
-        if let Ok(output) = Command::new("ip")
+        if let Some(output) = Command::new("ip")
             .args(["route", "show", "default"])
             .output()
+            .ok()
+            .filter(|o| o.status.success())
         {
-            if output.status.success() {
-                if let Some(gw) =
-                    parse_unix_default_gateway(&String::from_utf8_lossy(&output.stdout))
-                {
-                    return Some(gw);
-                }
+            if let Some(gw) = parse_unix_default_gateway(&String::from_utf8_lossy(&output.stdout)) {
+                return Some(gw);
             }
         }
-        if let Ok(output) = Command::new("route")
+        if let Some(output) = Command::new("route")
             .args(["-n", "get", "default"])
             .output()
+            .ok()
+            .filter(|o| o.status.success())
         {
-            if output.status.success() {
-                return parse_unix_default_gateway(&String::from_utf8_lossy(&output.stdout));
-            }
+            return parse_unix_default_gateway(&String::from_utf8_lossy(&output.stdout));
         }
         None
     }
@@ -672,18 +673,21 @@ fn resolve_local_hostname(ip: Ipv4Addr) -> Option<String> {
     }
     #[cfg(not(windows))]
     {
-        if let Ok(output) = Command::new("getent").args(["hosts", &ip_str]).output() {
-            if output.status.success() {
-                let text = String::from_utf8_lossy(&output.stdout);
-                if let Some(host) = text
-                    .lines()
-                    .next()
-                    .and_then(|l| l.split_whitespace().nth(1))
-                    .map(|h| h.trim_end_matches('.'))
-                    .filter(|h| !h.is_empty() && *h != ip_str)
-                {
-                    return Some(host.to_string());
-                }
+        if let Some(output) = Command::new("getent")
+            .args(["hosts", &ip_str])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+        {
+            let text = String::from_utf8_lossy(&output.stdout);
+            if let Some(host) = text
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .map(|h| h.trim_end_matches('.'))
+                .filter(|h| !h.is_empty() && *h != ip_str)
+            {
+                return Some(host.to_string());
             }
         }
         None
@@ -871,18 +875,24 @@ pub fn scan_live_connections() -> Vec<LiveConnection> {
     }
     #[cfg(not(windows))]
     {
-        if let Ok(ss) = Command::new("ss").args(["-tupn"]).output() {
-            if ss.status.success() {
-                return parse_ss_output(&String::from_utf8_lossy(&ss.stdout));
-            }
+        if let Some(ss) = Command::new("ss")
+            .args(["-tupn"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+        {
+            return parse_ss_output(&String::from_utf8_lossy(&ss.stdout));
         }
-        if let Ok(netstat) = Command::new("netstat").args(["-anp", "-t"]).output() {
-            if netstat.status.success() {
-                return parse_netstat_output(
-                    &String::from_utf8_lossy(&netstat.stdout),
-                    &HashMap::new(),
-                );
-            }
+        if let Some(netstat) = Command::new("netstat")
+            .args(["-anp", "-t"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+        {
+            return parse_netstat_output(
+                &String::from_utf8_lossy(&netstat.stdout),
+                &HashMap::new(),
+            );
         }
         Vec::new()
     }
