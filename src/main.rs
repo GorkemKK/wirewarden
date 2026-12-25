@@ -95,6 +95,9 @@ enum Command {
         /// Open the dashboard automatically in your default browser.
         #[arg(long, default_value_t = false)]
         open: bool,
+        /// Access token required for API calls (falls back to `WIREWARDEN_AUTH_TOKEN` env var; auto-generated on non-loopback binds).
+        #[arg(long)]
+        auth_token: Option<String>,
     },
     /// Monitor a live network interface (requires `--features live-capture`).
     Live {
@@ -227,6 +230,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 interface: None,
                 no_promisc: false,
                 open: true,
+                auth_token: None,
             }
         }
     };
@@ -321,18 +325,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             interface,
             no_promisc,
             open,
+            auth_token,
         } => {
             #[cfg(not(feature = "live-capture"))]
             if interface.is_some() {
-                let _ = (db, host, port, config, no_promisc, open);
+                let _ = (db, host, port, config, no_promisc, open, auth_token);
                 return Err(
                     "serve --interface requires compiling with `--features live-capture` (requires libpcap on Linux/macOS or Npcap SDK on Windows)."
                         .into(),
                 );
             }
             let cfg = load_config(config.as_ref())?;
+            let effective_auth_token =
+                auth_token.or_else(|| std::env::var("WIREWARDEN_AUTH_TOKEN").ok());
             let runtime = tokio::runtime::Runtime::new()?;
-            runtime.block_on(wirewarden::web::serve_with_browser_option(
+            runtime.block_on(wirewarden::web::serve_with_full_options(
                 &host,
                 port,
                 db,
@@ -340,6 +347,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 interface.as_deref(),
                 !no_promisc,
                 open,
+                effective_auth_token,
             ))?;
         }
         Command::Live {

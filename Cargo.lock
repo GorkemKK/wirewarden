@@ -1967,6 +1967,7 @@ dependencies = [
  "chrono",
  "clap",
  "etherparse",
+ "getrandom 0.2.17",
  "pcap",
  "reqwest",
  "rusqlite",

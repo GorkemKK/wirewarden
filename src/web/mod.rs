@@ -125,6 +125,7 @@ pub struct AppState {
     pub config: Config,
     pub webhook: Option<Arc<WebhookNotifier>>,
     pub loopback_only: bool,
+    pub auth_token: Option<String>,
     pub pcap_semaphore: Arc<Semaphore>,
     pub scan_lock: Arc<Mutex<()>>,
     pub live_devices: RwLock<Vec<DiscoveredDevice>>,
@@ -174,6 +175,7 @@ impl AppState {
             config,
             webhook,
             loopback_only: true,
+            auth_token: None,
             pcap_semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_PCAP_ANALYSES)),
             scan_lock: Arc::new(Mutex::new(())),
             live_devices: RwLock::new(Vec::new()),
@@ -186,6 +188,18 @@ impl AppState {
 
     pub fn with_loopback_only(mut self, loopback_only: bool) -> Self {
         self.loopback_only = loopback_only;
+        self
+    }
+
+    pub fn with_auth_token(mut self, auth_token: Option<String>) -> Self {
+        self.auth_token = auth_token.and_then(|t| {
+            let trimmed = t.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        });
         self
     }
 }
@@ -212,6 +226,13 @@ impl ApiError {
     fn not_found(message: impl Into<String>) -> Self {
         Self {
             status: StatusCode::NOT_FOUND,
+            message: message.into(),
+        }
+    }
+
+    fn unauthorized(message: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::UNAUTHORIZED,
             message: message.into(),
         }
     }
@@ -440,6 +461,89 @@ fn is_valid_origin_for_host(origin: &str, host: &str) -> bool {
     !origin_authority.is_empty() && origin_authority.eq_ignore_ascii_case(host.trim())
 }
 
+fn is_ip_literal(host: &str) -> bool {
+    let bare = host.trim().trim_start_matches('[').trim_end_matches(']');
+    bare.parse::<IpAddr>().is_ok()
+}
+
+fn is_allowed_host(bare: &str, loopback_only: bool, allowed_hosts: &[String]) -> bool {
+    if is_loopback_host_name(bare) {
+        return true;
+    }
+    if !loopback_only && is_ip_literal(bare) {
+        return true;
+    }
+    allowed_hosts
+        .iter()
+        .any(|h| h.trim().eq_ignore_ascii_case(bare))
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn generate_auth_token() -> Result<String, WebError> {
+    let mut buf = [0u8; 16];
+    getrandom::getrandom(&mut buf)
+        .map_err(|e| WebError::LiveCapture(format!("failed to generate auth token: {e}")))?;
+    let mut hex = String::with_capacity(32);
+    for byte in buf {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    Ok(hex)
+}
+
+fn extract_token_from_request(req: &Request) -> Option<String> {
+    if let Some(auth) = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(rest) = auth
+            .strip_prefix("Bearer ")
+            .or_else(|| auth.strip_prefix("bearer "))
+        {
+            let trimmed = rest.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    if let Some(tok) = req
+        .headers()
+        .get("x-wirewarden-token")
+        .and_then(|v| v.to_str().ok())
+    {
+        let trimmed = tok.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    if let Some(cookie_hdr) = req
+        .headers()
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+    {
+        for part in cookie_hdr.split(';') {
+            if let Some(val) = part.trim().strip_prefix("ww_token=") {
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 async fn host_origin_protection(
     State(state): State<Arc<AppState>>,
     req: Request,
@@ -451,15 +555,13 @@ async fn host_origin_protection(
         .and_then(|v| v.to_str().ok())
         .map(str::trim);
 
-    if state.loopback_only {
-        let Some(host_val) = host_header else {
-            return ApiError::forbidden("Forbidden: missing Host header").into_response();
-        };
-        let bare = extract_host_without_port(host_val);
-        if !is_loopback_host_name(bare) {
-            tracing::warn!(host = %host_val, "rejected non-loopback Host header");
-            return ApiError::forbidden("Forbidden: invalid Host header").into_response();
-        }
+    let Some(host_val) = host_header else {
+        return ApiError::forbidden("Forbidden: missing Host header").into_response();
+    };
+    let bare = extract_host_without_port(host_val);
+    if !is_allowed_host(bare, state.loopback_only, &state.config.allowed_hosts) {
+        tracing::warn!(host = %host_val, "rejected disallowed Host header");
+        return ApiError::forbidden("Forbidden: invalid Host header").into_response();
     }
 
     let method = req.method();
@@ -522,12 +624,60 @@ async fn security_headers(req: Request, next: Next) -> Response {
     resp
 }
 
+async fn auth_protection(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
+    let Some(ref expected) = state.auth_token else {
+        return next.run(req).await;
+    };
+    let path = req.uri().path();
+    let is_public = matches!(
+        path,
+        "/" | "/assets/app.css" | "/assets/app.js" | "/api/auth"
+    );
+    if is_public {
+        return next.run(req).await;
+    }
+    let provided = extract_token_from_request(&req);
+    let ok = provided
+        .as_deref()
+        .map(|p| constant_time_eq(p.as_bytes(), expected.as_bytes()))
+        .unwrap_or(false);
+    if !ok {
+        return ApiError::unauthorized("Unauthorized: valid access token required").into_response();
+    }
+    next.run(req).await
+}
+
+#[derive(Debug, Deserialize)]
+struct AuthPayload {
+    token: String,
+}
+
+async fn auth_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<AuthPayload>,
+) -> Response {
+    let Some(ref expected) = state.auth_token else {
+        return (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response();
+    };
+    let provided = payload.token.trim();
+    if !constant_time_eq(provided.as_bytes(), expected.as_bytes()) {
+        return ApiError::unauthorized("Unauthorized: invalid access token").into_response();
+    }
+    let cookie = format!("ww_token={expected}; HttpOnly; SameSite=Strict; Path=/");
+    let mut resp = (StatusCode::OK, Json(serde_json::json!({ "ok": true }))).into_response();
+    if let Ok(val) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().insert(header::SET_COOKIE, val);
+    }
+    resp
+}
+
 /// Builds the Axum router serving the embedded dashboard and JSON REST API.
 pub fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(index_handler))
         .route("/assets/app.css", get(app_css_handler))
         .route("/assets/app.js", get(app_js_handler))
+        .route("/api/auth", post(auth_handler))
         .route("/api/summary", get(summary_handler))
         .route("/api/alerts", get(alerts_handler))
         .route("/api/alerts", delete(clear_alerts_handler))
@@ -556,6 +706,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/analyze/pcap",
             post(analyze_pcap_handler).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
         )
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&state),
+            auth_protection,
+        ))
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
             host_origin_protection,
@@ -612,6 +766,31 @@ pub async fn serve_with_browser_option(
     promisc: bool,
     open_browser: bool,
 ) -> Result<(), WebError> {
+    serve_with_full_options(
+        host,
+        port,
+        db_path,
+        config,
+        interface,
+        promisc,
+        open_browser,
+        None,
+    )
+    .await
+}
+
+/// Full server entry point supporting live capture, browser auto-open, and access tokens.
+#[allow(clippy::too_many_arguments)]
+pub async fn serve_with_full_options(
+    host: &str,
+    port: u16,
+    db_path: PathBuf,
+    config: Config,
+    interface: Option<&str>,
+    promisc: bool,
+    open_browser: bool,
+    auth_token: Option<String>,
+) -> Result<(), WebError> {
     #[cfg(not(feature = "live-capture"))]
     if interface.is_some() {
         let _ = promisc;
@@ -624,14 +803,19 @@ pub async fn serve_with_browser_option(
     let store = SqliteAlertStore::open(&db_path)?;
 
     let loopback_only = is_loopback_host_name(host);
+    let effective_token = match auth_token
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+    {
+        Some(t) => Some(t),
+        None if !loopback_only => Some(generate_auth_token()?),
+        None => None,
+    };
     if !loopback_only {
         tracing::warn!(
             host = %host,
             port = port,
-            "binding Wirewarden web dashboard to a non-loopback address without authentication"
-        );
-        eprintln!(
-            "WARNING: Wirewarden dashboard has no authentication and is binding to non-loopback address '{host}'!"
+            "binding Wirewarden web dashboard to a non-loopback address; token authentication enabled"
         );
     }
 
@@ -646,13 +830,19 @@ pub async fn serve_with_browser_option(
     let url = format!("http://{addr}");
     println!("Wirewarden Web Dashboard: {url}");
     println!("SQLite DB: {}", db_path.display());
+    if let Some(ref token) = effective_token {
+        println!("Auth Token (required for non-loopback access): {token}");
+    }
     println!("Press Ctrl+C to stop.");
     if open_browser {
         open_in_browser(&url);
     }
 
-    let state =
-        Arc::new(AppState::from_store(db_path, config, store).with_loopback_only(loopback_only));
+    let state = Arc::new(
+        AppState::from_store(db_path, config, store)
+            .with_loopback_only(loopback_only)
+            .with_auth_token(effective_token),
+    );
 
     #[cfg(feature = "live-capture")]
     let live_capture_handle: Option<(

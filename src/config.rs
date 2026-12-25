@@ -31,6 +31,7 @@ pub enum ConfigError {
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub active_lan_discovery: bool,
+    pub allowed_hosts: Vec<String>,
     pub flow: FlowConfig,
     pub port_scan: PortScanConfig,
     pub syn_flood: SynFloodConfig,
@@ -336,6 +337,20 @@ impl Config {
             return Err(ConfigError::Validation(
                 "dns_tunneling.window_secs must be > 0".into(),
             ));
+        }
+
+        // Allowed Host header validation
+        for host in &self.allowed_hosts {
+            let trimmed = host.trim();
+            if trimmed.is_empty()
+                || trimmed.contains("://")
+                || trimmed.contains('/')
+                || trimmed.chars().any(char::is_whitespace)
+            {
+                return Err(ConfigError::Validation(format!(
+                    "allowed_hosts contains invalid hostname '{host}'"
+                )));
+            }
         }
 
         // Allowlist validation

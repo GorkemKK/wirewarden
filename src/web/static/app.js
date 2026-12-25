@@ -183,6 +183,12 @@
         rename_placeholder: "Örn: Salon TV, Ayşe'nin Telefonu",
         err_device_name_len: "Cihaz adı 1-80 karakter olmalıdır.",
         err_device_name_chars: "Cihaz adı kontrol veya yönlendirme karakterleri içeremez.",
+        auth_modal_title: "Erişim Token'ı Gerekli",
+        auth_modal_message: "Wirewarden yerel dışındaki bir adrese bağlı. Başlangıç loglarında yazan erişim token'ını girin:",
+        auth_modal_placeholder: "Erişim token'ı",
+        auth_modal_submit: "Giriş Yap",
+        auth_err_empty: "Token boş olamaz.",
+        auth_err_invalid: "Geçersiz erişim token'ı.",
         locale: "tr-TR"
       },
       en: {
@@ -369,6 +375,12 @@
         rename_placeholder: "e.g. Living Room TV, Alice's Phone",
         err_device_name_len: "Device name must be 1-80 characters.",
         err_device_name_chars: "Device name cannot contain control or bidirectional formatting characters.",
+        auth_modal_title: "Access Token Required",
+        auth_modal_message: "Wirewarden is bound to a non-loopback address. Enter the access token printed in the startup logs:",
+        auth_modal_placeholder: "Access token",
+        auth_modal_submit: "Sign In",
+        auth_err_empty: "Token cannot be empty.",
+        auth_err_invalid: "Invalid access token.",
         locale: "en-US"
       }
     };
@@ -617,7 +629,39 @@
       ).filter((el) => el.offsetParent !== null);
     }
 
+    let authPromptOpen = false;
+    async function promptForAuthToken() {
+      if (authPromptOpen) return false;
+      authPromptOpen = true;
+      try {
+        const token = await openPromptModal({
+          title: t("auth_modal_title"),
+          message: t("auth_modal_message"),
+          placeholder: t("auth_modal_placeholder"),
+          confirmText: t("auth_modal_submit"),
+          validate: (val) => (val.trim() ? "" : t("auth_err_empty"))
+        });
+        if (!token) return false;
+        const res = await fetch("/api/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: token.trim() })
+        });
+        if (!res.ok) {
+          showBanner(t("auth_err_invalid"), "err");
+          return false;
+        }
+        await refreshAll();
+        return true;
+      } finally {
+        authPromptOpen = false;
+      }
+    }
+
     async function safeJson(res) {
+      if (res.status === 401 && !authPromptOpen) {
+        setTimeout(() => { promptForAuthToken(); }, 0);
+      }
       const text = await res.text();
       if (!text) return {};
       try {

@@ -854,3 +854,180 @@ fn dashboard_i18n_tr_en_key_parity() {
         );
     }
 }
+
+async fn send_http_with_host(
+    port: u16,
+    method: &str,
+    path: &str,
+    host: &str,
+    extra_headers: &[(&str, &str)],
+    body: &[u8],
+) -> (u16, BTreeMap<String, String>, String) {
+    let method = method.to_string();
+    let path = path.to_string();
+    let host = host.to_string();
+    let headers_owned: Vec<(String, String)> = extra_headers
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    let body = body.to_vec();
+    tokio::task::spawn_blocking(move || {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to test server");
+        let mut req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Length: {}\r\n",
+            body.len()
+        );
+        for (k, v) in headers_owned {
+            req.push_str(&format!("{k}: {v}\r\n"));
+        }
+        req.push_str("\r\n");
+        stream.write_all(req.as_bytes()).expect("write request head");
+        if !body.is_empty() {
+            stream.write_all(&body).expect("write request body");
+        }
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).expect("read response");
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        let (head, resp_body) = text.split_once("\r\n\r\n").expect("valid HTTP response");
+        let mut lines = head.lines();
+        let status_code: u16 = lines
+            .next()
+            .expect("status line")
+            .split_whitespace()
+            .nth(1)
+            .expect("status code")
+            .parse()
+            .expect("numeric status code");
+        let mut headers = BTreeMap::new();
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            }
+        }
+        (status_code, headers, resp_body.to_string())
+    })
+    .await
+    .expect("spawn_blocking join")
+}
+
+#[tokio::test]
+async fn non_loopback_enforces_host_header_and_auth_token() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let seq = TEST_DB_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let db_path = std::env::temp_dir().join(format!(
+        "wirewarden_non_loopback_sec_{}_{}_{}.db",
+        std::process::id(),
+        nanos,
+        seq
+    ));
+    SqliteAlertStore::open(&db_path).expect("init temp db");
+
+    let mut config = Config::default();
+    config.ai.enabled = false;
+    config.ai.enable_internet_lookup = false;
+    config.allowed_hosts = vec!["homelab.local".to_string()];
+
+    let state = Arc::new(
+        AppState::new(db_path.clone(), config)
+            .with_loopback_only(false)
+            .with_auth_token(Some("test-secret-token".to_string())),
+    );
+    let app = build_router(state);
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    // Disallowed Host header must be rejected with 403 on GET, POST, and DELETE
+    for (method, path) in [
+        ("GET", "/api/alerts"),
+        ("POST", "/api/analyze/demo"),
+        ("DELETE", "/api/alerts"),
+    ] {
+        let (status, _hdrs, _body) =
+            send_http_with_host(port, method, path, "evil.example", &[], b"").await;
+        assert_eq!(
+            status, 403,
+            "expected 403 for {method} {path} with Host: evil.example"
+        );
+    }
+
+    let host_ip = format!("127.0.0.1:{port}");
+    // Valid IP Host without token -> 401
+    let (status, _hdrs, _body) =
+        send_http_with_host(port, "GET", "/api/alerts", &host_ip, &[], b"").await;
+    assert_eq!(status, 401);
+
+    // Valid IP Host with Bearer token -> 200
+    let (status, _hdrs, _body) = send_http_with_host(
+        port,
+        "GET",
+        "/api/alerts",
+        &host_ip,
+        &[("Authorization", "Bearer test-secret-token")],
+        b"",
+    )
+    .await;
+    assert_eq!(status, 200);
+
+    // Configured allowed_hosts entry with token -> 200
+    let host_allowed = format!("homelab.local:{port}");
+    let (status, _hdrs, _body) = send_http_with_host(
+        port,
+        "GET",
+        "/api/alerts",
+        &host_allowed,
+        &[("Authorization", "Bearer test-secret-token")],
+        b"",
+    )
+    .await;
+    assert_eq!(status, 200);
+
+    // POST /api/auth with wrong token -> 401
+    let (status, _hdrs, _body) = send_http_with_host(
+        port,
+        "POST",
+        "/api/auth",
+        &host_ip,
+        &[("Content-Type", "application/json")],
+        br#"{"token":"wrong"}"#,
+    )
+    .await;
+    assert_eq!(status, 401);
+
+    // POST /api/auth with valid token -> 200 + HttpOnly cookie
+    let (status, hdrs, _body) = send_http_with_host(
+        port,
+        "POST",
+        "/api/auth",
+        &host_ip,
+        &[("Content-Type", "application/json")],
+        br#"{"token":"test-secret-token"}"#,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let set_cookie = hdrs.get("set-cookie").expect("Set-Cookie header");
+    assert!(set_cookie.contains("ww_token=test-secret-token"));
+    assert!(set_cookie.contains("HttpOnly"));
+
+    // Cookie authentication -> 200
+    let (status, _hdrs, _body) = send_http_with_host(
+        port,
+        "GET",
+        "/api/alerts",
+        &host_ip,
+        &[("Cookie", "ww_token=test-secret-token")],
+        b"",
+    )
+    .await;
+    assert_eq!(status, 200);
+
+    server.abort();
+    cleanup_db(&db_path);
+}

@@ -9,6 +9,7 @@
 
   <br />
 
+  [![CI](https://img.shields.io/github/actions/workflow/status/GorkemKK/wirewarden/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/GorkemKK/wirewarden/actions/workflows/ci.yml)
   ![Rust](https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white)
   ![Axum](https://img.shields.io/badge/Axum-20232A?style=for-the-badge&logo=rust&logoColor=white)
   ![SQLite](https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
@@ -80,10 +81,14 @@ tar -xzf wirewarden-v0.1.0-x86_64-unknown-linux-gnu.tar.gz
 
 With **Docker**:
 
+The Docker image is intended mainly for offline `.pcap`/`.pcapng` analysis. For live packet capture, run the Linux release binary directly.
+
 ```bash
 docker build -t wirewarden .
 docker run -d --name wirewarden -p 127.0.0.1:8080:8080 -v wirewarden-data:/data wirewarden
 ```
+
+When binding to a non-loopback address (like `0.0.0.0` in Docker), Wirewarden enforces both `Host` header validation (`localhost`, direct IP literals, and `allowed_hosts`) and mandatory token authentication. If you do not set `WIREWARDEN_AUTH_TOKEN` (or `--auth-token`), a random token is generated on startup and printed to the logs (`docker logs wirewarden`).
 
 ### Configuration
 
@@ -91,6 +96,7 @@ Generate a default `wirewarden.toml` with `wirewarden init-config --output wirew
 
 ```toml
 active_lan_discovery = false
+allowed_hosts = [] # e.g. ["homelab.local"] if accessing behind a hostname
 
 [alerting]
 console = true
