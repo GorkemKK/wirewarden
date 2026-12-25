@@ -638,7 +638,7 @@ pub fn infer_device_type_offline(
     None
 }
 
-fn parse_ping_hostname(text: &str, ip_str: &str) -> Option<String> {
+pub fn parse_ping_hostname(text: &str, ip_str: &str) -> Option<String> {
     // Windows output: "Pinging DESKTOP-XYZ [192.168.1.5] with 32 bytes..."
     // Turkish Windows: "DESKTOP-XYZ [192.168.1.5] yoklanıyor..."
     let first_line = text.lines().find(|l| l.contains(&format!("[{ip_str}]")))?;
