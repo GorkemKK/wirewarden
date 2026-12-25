@@ -263,15 +263,14 @@ fn detect_default_gateway() -> Option<Ipv4Addr> {
     }
     #[cfg(not(windows))]
     {
-        if let Some(output) = Command::new("ip")
+        if let Some(gw) = Command::new("ip")
             .args(["route", "show", "default"])
             .output()
             .ok()
             .filter(|o| o.status.success())
+            .and_then(|o| parse_unix_default_gateway(&String::from_utf8_lossy(&o.stdout)))
         {
-            if let Some(gw) = parse_unix_default_gateway(&String::from_utf8_lossy(&output.stdout)) {
-                return Some(gw);
-            }
+            return Some(gw);
         }
         if let Some(output) = Command::new("route")
             .args(["-n", "get", "default"])
