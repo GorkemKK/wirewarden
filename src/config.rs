@@ -476,10 +476,9 @@ mod tests {
         assert_eq!(parsed.ai.provider, "auto");
         assert!(!parsed.ai.enable_internet_lookup);
 
-        let opt_in: Config = toml::from_str(
-            "active_lan_discovery = true\n[ai]\nenable_internet_lookup = true\n",
-        )
-        .expect("deserialize opt-in");
+        let opt_in: Config =
+            toml::from_str("active_lan_discovery = true\n[ai]\nenable_internet_lookup = true\n")
+                .expect("deserialize opt-in");
         assert!(opt_in.active_lan_discovery);
         assert!(opt_in.ai.enable_internet_lookup);
     }

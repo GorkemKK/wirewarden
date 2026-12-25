@@ -304,7 +304,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::GenerateDemo { output } => {
             let count = generate_demo_pcap(&output)?;
-            println!("Generated demo PCAP with {count} packets at {}", output.display());
+            println!(
+                "Generated demo PCAP with {count} packets at {}",
+                output.display()
+            );
         }
         Command::InitConfig { output } => {
             Config::default().save_to_file(&output)?;
@@ -393,7 +396,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             #[cfg(not(feature = "live-capture"))]
             {
-                let _ = (interface, config, format, alerts_file, db, min_severity, no_promisc);
+                let _ = (
+                    interface,
+                    config,
+                    format,
+                    alerts_file,
+                    db,
+                    min_severity,
+                    no_promisc,
+                );
                 return Err(
                     "live capture is not enabled in this build. Rebuild with `--features live-capture` (requires libpcap on Linux/macOS or Npcap SDK on Windows)."
                         .into(),

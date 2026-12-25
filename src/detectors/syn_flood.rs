@@ -131,8 +131,11 @@ impl SynFloodDetector {
             if now_us.saturating_sub(ts) > window {
                 let (_, ip) = self.expiry_index.pop_first().expect("checked first");
                 if let Some(entry) = self.state.remove(&ip) {
-                    self.evict_index
-                        .remove(&(entry.syn_timestamps_us.len(), entry.last_seen_us, ip));
+                    self.evict_index.remove(&(
+                        entry.syn_timestamps_us.len(),
+                        entry.last_seen_us,
+                        ip,
+                    ));
                 }
             } else {
                 break;
@@ -163,8 +166,11 @@ impl Detector for SynFloodDetector {
                         let old_ts = entry.last_seen_us;
                         self.evict_index.remove(&(old_len, old_ts, pkt.dst_ip));
                         entry.discount_one_syn();
-                        self.evict_index
-                            .insert((entry.syn_timestamps_us.len(), old_ts, pkt.dst_ip));
+                        self.evict_index.insert((
+                            entry.syn_timestamps_us.len(),
+                            old_ts,
+                            pkt.dst_ip,
+                        ));
                     }
                 }
             }
@@ -198,7 +204,10 @@ impl Detector for SynFloodDetector {
             self.state.insert(pkt.dst_ip, FloodState::new(now));
         }
 
-        let entry = self.state.get_mut(&pkt.dst_ip).expect("flood state inserted");
+        let entry = self
+            .state
+            .get_mut(&pkt.dst_ip)
+            .expect("flood state inserted");
         let old_ts = entry.last_seen_us;
         let old_len = entry.syn_timestamps_us.len();
         let out_of_order = now < old_ts;

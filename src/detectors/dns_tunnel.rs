@@ -57,9 +57,7 @@ fn is_benign_dns_query(query: &str) -> bool {
     if BENIGN_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)) {
         return true;
     }
-    lower
-        .split('.')
-        .any(|label| BENIGN_LABELS.contains(&label))
+    lower.split('.').any(|label| BENIGN_LABELS.contains(&label))
 }
 
 fn shannon_entropy_filtered(input: &str, skip_dots: bool) -> f64 {
@@ -377,7 +375,9 @@ mod tests {
             protocol: Protocol::Udp,
             payload_len: 80,
             total_len: 122,
-            dns_query: Some("a9f3k2m8x7q1p4z6w0v5b2n8c4r7t1y3u6i9o2l5.exfil.example.com".to_string()),
+            dns_query: Some(
+                "a9f3k2m8x7q1p4z6w0v5b2n8c4r7t1y3u6i9o2l5.exfil.example.com".to_string(),
+            ),
             ..Default::default()
         };
         let flow = tracker.update(&suspect);
@@ -428,7 +428,10 @@ mod tests {
             ("abc.exfil", "example.com.tr")
         );
         assert_eq!(split_domain("a.b.co.uk"), ("a", "b.co.uk"));
-        assert_eq!(split_domain("x.y.cloudfront.net"), ("x", "y.cloudfront.net"));
+        assert_eq!(
+            split_domain("x.y.cloudfront.net"),
+            ("x", "y.cloudfront.net")
+        );
         assert_eq!(
             split_domain("sub\\.withdot.example.com"),
             ("sub\\.withdot", "example.com")

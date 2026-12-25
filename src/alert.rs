@@ -9,7 +9,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     #[default]
@@ -84,6 +86,7 @@ pub struct Alert {
 }
 
 impl Alert {
+    #[allow(clippy::too_many_arguments)]
     pub fn from_packet_time(
         timestamp_us: u64,
         severity: Severity,
@@ -337,7 +340,10 @@ mod tests {
         assert_eq!("low".parse::<Severity>().unwrap(), Severity::Low);
         assert_eq!("MEDIUM".parse::<Severity>().unwrap(), Severity::Medium);
         assert_eq!("High".parse::<Severity>().unwrap(), Severity::High);
-        assert_eq!(" critical ".parse::<Severity>().unwrap(), Severity::Critical);
+        assert_eq!(
+            " critical ".parse::<Severity>().unwrap(),
+            Severity::Critical
+        );
         assert!("urgent".parse::<Severity>().is_err());
     }
 
@@ -347,7 +353,8 @@ mod tests {
         sink.emit(&sample_alert(Severity::Low, "low")).unwrap();
         sink.emit(&sample_alert(Severity::Medium, "med")).unwrap();
         sink.emit(&sample_alert(Severity::High, "high")).unwrap();
-        sink.emit(&sample_alert(Severity::Critical, "crit")).unwrap();
+        sink.emit(&sample_alert(Severity::Critical, "crit"))
+            .unwrap();
 
         let emitted = sink.into_inner().alerts;
         assert_eq!(emitted.len(), 2);
@@ -376,8 +383,10 @@ mod tests {
         sink.push(Box::new(SharedVecSink(Rc::clone(&captured_b))));
 
         sink.emit(&sample_alert(Severity::Low, "drop")).unwrap();
-        sink.emit(&sample_alert(Severity::Medium, "keep_m")).unwrap();
-        sink.emit(&sample_alert(Severity::Critical, "keep_c")).unwrap();
+        sink.emit(&sample_alert(Severity::Medium, "keep_m"))
+            .unwrap();
+        sink.emit(&sample_alert(Severity::Critical, "keep_c"))
+            .unwrap();
 
         assert_eq!(captured_a.borrow().len(), 2);
         assert_eq!(captured_b.borrow().len(), 2);

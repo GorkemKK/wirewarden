@@ -330,11 +330,15 @@ mod tests {
 
         // Public IP must not store MAC.
         engine.record_device_hint(IpAddr::from([8, 8, 8, 8]), None, Some(mac));
-        assert!(!engine.known_devices.contains_key(&IpAddr::from([8, 8, 8, 8])));
+        assert!(!engine
+            .known_devices
+            .contains_key(&IpAddr::from([8, 8, 8, 8])));
 
         // Unspecified IP must be ignored.
         engine.record_device_hint(IpAddr::from([0, 0, 0, 0]), Some("ghost"), Some(mac));
-        assert!(!engine.known_devices.contains_key(&IpAddr::from([0, 0, 0, 0])));
+        assert!(!engine
+            .known_devices
+            .contains_key(&IpAddr::from([0, 0, 0, 0])));
 
         // Private LAN IP stores MAC.
         let lan = IpAddr::from([192, 168, 1, 10]);

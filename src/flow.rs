@@ -68,12 +68,18 @@ pub struct FlowRecord {
 impl FlowRecord {
     fn new(key: FlowKey, pkt: &ParsedPacket) -> Self {
         // If the first seen packet of a TCP flow is a SYN-ACK, the peer is the initiator.
-        let flip = pkt.protocol == Protocol::Tcp
-            && pkt.tcp_flags.map(|f| f.syn && f.ack).unwrap_or(false);
+        let flip =
+            pkt.protocol == Protocol::Tcp && pkt.tcp_flags.map(|f| f.syn && f.ack).unwrap_or(false);
         let (initiator_ip, initiator_port, responder_ip, responder_port, src_mac) = if flip {
             (pkt.dst_ip, pkt.dst_port, pkt.src_ip, pkt.src_port, None)
         } else {
-            (pkt.src_ip, pkt.src_port, pkt.dst_ip, pkt.dst_port, pkt.src_mac)
+            (
+                pkt.src_ip,
+                pkt.src_port,
+                pkt.dst_ip,
+                pkt.dst_port,
+                pkt.src_mac,
+            )
         };
         Self {
             key,
@@ -417,7 +423,15 @@ mod tests {
     #[test]
     fn expires_and_rotates_closed_tcp_flows_after_linger() {
         let mut tracker = FlowTracker::new(60, 100);
-        let syn = make_pkt(1_000_000, [10, 0, 0, 1], 50000, [10, 0, 0, 2], 443, 100, true);
+        let syn = make_pkt(
+            1_000_000,
+            [10, 0, 0, 1],
+            50000,
+            [10, 0, 0, 2],
+            443,
+            100,
+            true,
+        );
         let fin = ParsedPacket {
             timestamp_us: 2_000_000,
             src_ip: IpAddr::from([10, 0, 0, 1]),
@@ -452,7 +466,15 @@ mod tests {
         let mut tracker2 = FlowTracker::new(60, 100);
         tracker2.update(&syn);
         tracker2.update(&fin);
-        let reused_syn = make_pkt(3_000_000, [10, 0, 0, 1], 50000, [10, 0, 0, 2], 443, 40, true);
+        let reused_syn = make_pkt(
+            3_000_000,
+            [10, 0, 0, 1],
+            50000,
+            [10, 0, 0, 2],
+            443,
+            40,
+            true,
+        );
         let rec = tracker2.update(&reused_syn);
         assert_eq!(rec.bytes_out, 40);
         assert_eq!(rec.closed_at_us, None);

@@ -119,7 +119,8 @@ impl CustomRulesDetector {
             }
         }
 
-        if self.last_alert_us.len() >= MAX_COOLDOWN_ENTRIES && !self.last_alert_us.contains_key(&key)
+        if self.last_alert_us.len() >= MAX_COOLDOWN_ENTRIES
+            && !self.last_alert_us.contains_key(&key)
         {
             self.last_alert_us
                 .retain(|_, &mut ts| now_us.saturating_sub(ts) < self.cooldown_us);

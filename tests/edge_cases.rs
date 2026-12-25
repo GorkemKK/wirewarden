@@ -37,7 +37,14 @@ fn build_pcap_header(magic: u32, major: u16, minor: u16, link_type: u32, be: boo
     buf
 }
 
-fn push_pcap_record(buf: &mut Vec<u8>, ts_sec: u32, ts_sub: u32, incl_len: u32, orig_len: u32, data: &[u8]) {
+fn push_pcap_record(
+    buf: &mut Vec<u8>,
+    ts_sec: u32,
+    ts_sub: u32,
+    incl_len: u32,
+    orig_len: u32,
+    data: &[u8],
+) {
     buf.extend_from_slice(&ts_sec.to_le_bytes());
     buf.extend_from_slice(&ts_sub.to_le_bytes());
     buf.extend_from_slice(&incl_len.to_le_bytes());
@@ -45,7 +52,12 @@ fn push_pcap_record(buf: &mut Vec<u8>, ts_sec: u32, ts_sub: u32, incl_len: u32, 
     buf.extend_from_slice(data);
 }
 
-fn build_dns_query_raw(labels: &[&[u8]], flags: u16, qdcount: u16, include_question_tail: bool) -> Vec<u8> {
+fn build_dns_query_raw(
+    labels: &[&[u8]],
+    flags: u16,
+    qdcount: u16,
+    include_question_tail: bool,
+) -> Vec<u8> {
     let mut p = Vec::new();
     p.extend_from_slice(&0x1234u16.to_be_bytes());
     p.extend_from_slice(&flags.to_be_bytes());
@@ -65,7 +77,15 @@ fn build_dns_query_raw(labels: &[&[u8]], flags: u16, qdcount: u16, include_quest
     p
 }
 
-fn tcp_pkt(ts_us: u64, src: [u8; 4], dst: [u8; 4], sport: u16, dport: u16, flags: TcpFlags, len: usize) -> ParsedPacket {
+fn tcp_pkt(
+    ts_us: u64,
+    src: [u8; 4],
+    dst: [u8; 4],
+    sport: u16,
+    dport: u16,
+    flags: TcpFlags,
+    len: usize,
+) -> ParsedPacket {
     ParsedPacket {
         timestamp_us: ts_us,
         src_ip: IpAddr::from(src),
@@ -91,7 +111,9 @@ fn pcap_rejects_truncated_global_header() {
         .unwrap();
     assert!(matches!(err, CaptureError::Truncated));
 
-    let err = PcapFileReader::new(Cursor::new(vec![0u8; 10])).err().unwrap();
+    let err = PcapFileReader::new(Cursor::new(vec![0u8; 10]))
+        .err()
+        .unwrap();
     assert!(matches!(err, CaptureError::InvalidMagic(_)));
 }
 
@@ -110,12 +132,18 @@ fn pcap_rejects_truncated_record_and_payload() {
     let mut trunc_rec = build_pcap_header(0xa1b2_c3d4, 2, 4, 1, false);
     trunc_rec.extend_from_slice(&[0u8; 8]);
     let mut reader = PcapFileReader::new(Cursor::new(trunc_rec)).unwrap();
-    assert!(matches!(reader.next_packet().unwrap_err(), CaptureError::Truncated));
+    assert!(matches!(
+        reader.next_packet().unwrap_err(),
+        CaptureError::Truncated
+    ));
 
     let mut trunc_payload = build_pcap_header(0xa1b2_c3d4, 2, 4, 1, false);
     push_pcap_record(&mut trunc_payload, 1, 0, 10, 10, b"short");
     let mut reader = PcapFileReader::new(Cursor::new(trunc_payload)).unwrap();
-    assert!(matches!(reader.next_packet().unwrap_err(), CaptureError::Truncated));
+    assert!(matches!(
+        reader.next_packet().unwrap_err(),
+        CaptureError::Truncated
+    ));
 }
 
 #[test]
@@ -175,10 +203,11 @@ fn parser_handles_truncated_and_non_ip_frames_without_panic() {
 fn parser_preserves_other_ip_protocol_and_parses_tcp_dns() {
     // Non-TCP/UDP/ICMP IPv4 packet (GRE = 47)
     let payload = [0xAAu8; 24];
-    let builder = PacketBuilder::ethernet2([1; 6], [2; 6])
-        .ipv4([10, 0, 0, 1], [10, 0, 0, 2], 64);
+    let builder = PacketBuilder::ethernet2([1; 6], [2; 6]).ipv4([10, 0, 0, 1], [10, 0, 0, 2], 64);
     let mut data = Vec::with_capacity(builder.size(payload.len()));
-    builder.write(&mut data, etherparse::IpNumber::GRE, &payload).unwrap();
+    builder
+        .write(&mut data, etherparse::IpNumber::GRE, &payload)
+        .unwrap();
     let parsed = parse_ethernet_packet(&RawPacket {
         timestamp_us: 100,
         data,
@@ -221,7 +250,9 @@ fn dns_parser_edge_cases() {
     // QDCOUNT = 0
     assert!(parse_dns_query_name(&build_dns_query_raw(&[b"a", b"com"], 0x0100, 0, true)).is_none());
     // Missing QTYPE/QCLASS
-    assert!(parse_dns_query_name(&build_dns_query_raw(&[b"a", b"com"], 0x0100, 1, false)).is_none());
+    assert!(
+        parse_dns_query_name(&build_dns_query_raw(&[b"a", b"com"], 0x0100, 1, false)).is_none()
+    );
 
     // Reserved / compression label prefixes
     for prefix in [0x40u8, 0x80u8, 0xC0u8] {
@@ -232,18 +263,34 @@ fn dns_parser_edge_cases() {
 
     // Label length 63 valid, 64 rejected
     let ok_63 = vec![b'a'; 63];
-    assert!(parse_dns_query_name(&build_dns_query_raw(&[&ok_63, b"com"], 0x0100, 1, true)).is_some());
+    assert!(
+        parse_dns_query_name(&build_dns_query_raw(&[&ok_63, b"com"], 0x0100, 1, true)).is_some()
+    );
     let bad_64 = vec![b'a'; 64];
-    assert!(parse_dns_query_name(&build_dns_query_raw(&[&bad_64, b"com"], 0x0100, 1, true)).is_none());
+    assert!(
+        parse_dns_query_name(&build_dns_query_raw(&[&bad_64, b"com"], 0x0100, 1, true)).is_none()
+    );
 
     // Wire length boundary: total label+len = 254 (+1 root = 255) valid; 255 (+1 root = 256) rejected
     let l63 = vec![b'a'; 63];
     let l62 = vec![b'b'; 62];
     let l61 = vec![b'c'; 61];
     // (63+1)+(63+1)+(63+1)+(61+1) = 64+64+64+62 = 254
-    assert!(parse_dns_query_name(&build_dns_query_raw(&[&l63, &l63, &l63, &l61], 0x0100, 1, true)).is_some());
+    assert!(parse_dns_query_name(&build_dns_query_raw(
+        &[&l63, &l63, &l63, &l61],
+        0x0100,
+        1,
+        true
+    ))
+    .is_some());
     // (63+1)+(63+1)+(63+1)+(62+1) = 64+64+64+63 = 255 -> exceeds 254
-    assert!(parse_dns_query_name(&build_dns_query_raw(&[&l63, &l63, &l63, &l62], 0x0100, 1, true)).is_none());
+    assert!(parse_dns_query_name(&build_dns_query_raw(
+        &[&l63, &l63, &l63, &l62],
+        0x0100,
+        1,
+        true
+    ))
+    .is_none());
 
     // Non-UTF-8 label is preserved lossily (not silently dropped)
     let bin = [0xFFu8, 0xFE, b'x', b'y'];
@@ -303,7 +350,15 @@ fn port_scan_bounds_memory_refires_and_detects_fin_null_scans() {
 
     // Exceed max_entries with many unique (src, dst) pairs
     for i in 0..25u8 {
-        let pkt = tcp_pkt(1_000_000 + i as u64 * 1_000, [10, 0, 0, i], [10, 0, 1, 1], 40000, 80, syn, 54);
+        let pkt = tcp_pkt(
+            1_000_000 + i as u64 * 1_000,
+            [10, 0, 0, i],
+            [10, 0, 1, 1],
+            40000,
+            80,
+            syn,
+            54,
+        );
         let flow = tracker.update(&pkt);
         let _ = detector.inspect(&pkt, flow);
     }
@@ -316,7 +371,15 @@ fn port_scan_bounds_memory_refires_and_detects_fin_null_scans() {
     };
     let mut alerts = 0;
     for port in 1..=3u16 {
-        let pkt = tcp_pkt(2_000_000, [192, 168, 1, 9], [10, 0, 2, 1], 50000 + port, port, fin, 54);
+        let pkt = tcp_pkt(
+            2_000_000,
+            [192, 168, 1, 9],
+            [10, 0, 2, 1],
+            50000 + port,
+            port,
+            fin,
+            54,
+        );
         let flow = tracker.update(&pkt);
         if detector.inspect(&pkt, flow).is_some() {
             alerts += 1;
@@ -327,7 +390,15 @@ fn port_scan_bounds_memory_refires_and_detects_fin_null_scans() {
     // After window expires (10s + 1us), new scan re-fires
     let mut refired = 0;
     for port in 10..=12u16 {
-        let pkt = tcp_pkt(13_000_001, [192, 168, 1, 9], [10, 0, 2, 1], 50000 + port, port, TcpFlags::default(), 54);
+        let pkt = tcp_pkt(
+            13_000_001,
+            [192, 168, 1, 9],
+            [10, 0, 2, 1],
+            50000 + port,
+            port,
+            TcpFlags::default(),
+            54,
+        );
         let flow = tracker.update(&pkt);
         if detector.inspect(&pkt, flow).is_some() {
             refired += 1;
@@ -347,7 +418,15 @@ fn syn_flood_bounds_targets_and_deque_and_handles_out_of_order() {
 
     // Many unique destination IPs stay bounded
     for i in 0..20u8 {
-        let pkt = tcp_pkt(1_000_000 + i as u64 * 1_000, [198, 51, 100, 1], [10, 0, 0, i], 40000, 80, syn, 54);
+        let pkt = tcp_pkt(
+            1_000_000 + i as u64 * 1_000,
+            [198, 51, 100, 1],
+            [10, 0, 0, i],
+            40000,
+            80,
+            syn,
+            54,
+        );
         let flow = tracker.update(&pkt);
         let _ = detector.inspect(&pkt, flow);
     }
@@ -375,7 +454,15 @@ fn syn_flood_bounds_targets_and_deque_and_handles_out_of_order() {
     assert!(detector.tracked_syns_for(target) <= 5);
 
     // Out-of-order older packet inside window does not panic or inflate queue
-    let ooo = tcp_pkt(5_100_000, [198, 51, 100, 77], [10, 9, 9, 9], 31234, 80, syn, 54);
+    let ooo = tcp_pkt(
+        5_100_000,
+        [198, 51, 100, 77],
+        [10, 9, 9, 9],
+        31234,
+        80,
+        syn,
+        54,
+    );
     let flow = tracker.update(&ooo);
     assert!(detector.inspect(&ooo, flow).is_none());
     assert!(detector.tracked_syns_for(target) <= 5);
@@ -383,7 +470,15 @@ fn syn_flood_bounds_targets_and_deque_and_handles_out_of_order() {
     // After cooldown expires (>10s after alert at 5_004_000), a new burst re-fires
     let mut refired = 0;
     for i in 0..5u64 {
-        let pkt = tcp_pkt(20_000_000 + i * 1000, [198, 51, 100, 2], [10, 9, 9, 9], 41000 + i as u16, 80, syn, 54);
+        let pkt = tcp_pkt(
+            20_000_000 + i * 1000,
+            [198, 51, 100, 2],
+            [10, 9, 9, 9],
+            41000 + i as u16,
+            80,
+            syn,
+            54,
+        );
         let flow = tracker.update(&pkt);
         if detector.inspect(&pkt, flow).is_some() {
             refired += 1;
@@ -396,7 +491,15 @@ fn syn_flood_bounds_targets_and_deque_and_handles_out_of_order() {
 fn exfiltration_bounds_alerted_flows_supports_ttl_reuse_and_guards_nan() {
     let mut nan_det = DataExfiltrationDetector::new(100, f64::NAN);
     let mut tracker = FlowTracker::new(60, 100);
-    let p = tcp_pkt(1_000_000, [10, 0, 0, 1], [203, 0, 113, 1], 50000, 443, TcpFlags::default(), 500);
+    let p = tcp_pkt(
+        1_000_000,
+        [10, 0, 0, 1],
+        [203, 0, 113, 1],
+        50000,
+        443,
+        TcpFlags::default(),
+        500,
+    );
     let flow = tracker.update(&p);
     assert!(nan_det.inspect(&p, flow).is_none());
 
@@ -418,11 +521,27 @@ fn exfiltration_bounds_alerted_flows_supports_ttl_reuse_and_guards_nan() {
     assert!(detector.tracked_alerted_flows() <= 3);
 
     // Same 5-tuple suppressed within TTL (5s), re-alerts after TTL expires
-    let last_pkt = tcp_pkt(1_200_000, [10, 0, 0, 10], [203, 0, 113, 1], 50009, 443, TcpFlags::default(), 200);
+    let last_pkt = tcp_pkt(
+        1_200_000,
+        [10, 0, 0, 10],
+        [203, 0, 113, 1],
+        50009,
+        443,
+        TcpFlags::default(),
+        200,
+    );
     let flow = tracker.update(&last_pkt);
     assert!(detector.inspect(&last_pkt, flow).is_none());
 
-    let reused_pkt = tcp_pkt(7_000_000, [10, 0, 0, 10], [203, 0, 113, 1], 50009, 443, TcpFlags::default(), 200);
+    let reused_pkt = tcp_pkt(
+        7_000_000,
+        [10, 0, 0, 10],
+        [203, 0, 113, 1],
+        50009,
+        443,
+        TcpFlags::default(),
+        200,
+    );
     let flow = tracker.update(&reused_pkt);
     assert!(detector.inspect(&reused_pkt, flow).is_some());
 }
@@ -499,7 +618,13 @@ fn push_pcapng_shb(buf: &mut Vec<u8>, be: bool) {
     write_u32_end(buf, total_len, be);
 }
 
-fn push_pcapng_idb(buf: &mut Vec<u8>, link_type: u16, snaplen: u32, opts: &[(u16, &[u8])], be: bool) {
+fn push_pcapng_idb(
+    buf: &mut Vec<u8>,
+    link_type: u16,
+    snaplen: u32,
+    opts: &[(u16, &[u8])],
+    be: bool,
+) {
     let mut opt_bytes = Vec::new();
     for (code, val) in opts {
         write_u16_end(&mut opt_bytes, *code, be);
@@ -582,7 +707,13 @@ fn pcapng_supports_be_base2_tsresol_and_le_tsoffset_across_sections() {
     let mut buf = Vec::new();
     // Section 1: Big-endian, base-2 tsresol = 1024 ticks/sec (0x80 | 10).
     push_pcapng_shb(&mut buf, true);
-    push_pcapng_idb(&mut buf, 1, 65_535, &[(PCAPNG_OPT_TSRESOL, &[0x80 | 10])], true);
+    push_pcapng_idb(
+        &mut buf,
+        1,
+        65_535,
+        &[(PCAPNG_OPT_TSRESOL, &[0x80 | 10])],
+        true,
+    );
     // 10.5 seconds = 10 * 1024 + 512 ticks -> 10_500_000 us.
     push_pcapng_epb(&mut buf, 0, 10 * 1024 + 512, b"be", 2, true);
 
@@ -664,7 +795,10 @@ fn pcapng_rejects_bad_bom_truncated_blocks_and_trailing_length_mismatch() {
     push_pcapng_epb(&mut trunc_epb, 0, 1_000, b"hello", 5, false);
     trunc_epb.truncate(epb_start + 16);
     let mut reader = PcapFileReader::new(Cursor::new(trunc_epb)).unwrap();
-    assert!(matches!(reader.next_packet().unwrap_err(), CaptureError::Truncated));
+    assert!(matches!(
+        reader.next_packet().unwrap_err(),
+        CaptureError::Truncated
+    ));
 
     // EPB trailing length mismatch.
     let mut bad_epb_tail = Vec::new();
@@ -687,13 +821,25 @@ fn pcapng_rejects_bad_bom_truncated_blocks_and_trailing_length_mismatch() {
     // Invalid tsresol length (!= 1) and out-of-range base-10 (> 18).
     let mut bad_tsresol = Vec::new();
     push_pcapng_shb(&mut bad_tsresol, false);
-    push_pcapng_idb(&mut bad_tsresol, 1, 65_535, &[(PCAPNG_OPT_TSRESOL, &[9, 9])], false);
+    push_pcapng_idb(
+        &mut bad_tsresol,
+        1,
+        65_535,
+        &[(PCAPNG_OPT_TSRESOL, &[9, 9])],
+        false,
+    );
     let mut reader = PcapFileReader::new(Cursor::new(bad_tsresol)).unwrap();
     assert!(reader.next_packet().is_err());
 
     let mut bad_tsoffset = Vec::new();
     push_pcapng_shb(&mut bad_tsoffset, false);
-    push_pcapng_idb(&mut bad_tsoffset, 1, 65_535, &[(PCAPNG_OPT_TSOFFSET, &[0, 0, 0, 0])], false);
+    push_pcapng_idb(
+        &mut bad_tsoffset,
+        1,
+        65_535,
+        &[(PCAPNG_OPT_TSOFFSET, &[0, 0, 0, 0])],
+        false,
+    );
     let mut reader = PcapFileReader::new(Cursor::new(bad_tsoffset)).unwrap();
     assert!(reader.next_packet().is_err());
 

@@ -506,10 +506,31 @@ impl SqliteAlertStore {
     }
 
     fn decode_row(
-        row: (i64, String, String, String, String, String, String, String, i64, String),
+        row: (
+            i64,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            String,
+        ),
     ) -> Result<StoredAlert, StorageError> {
-        let (id, ts_str, sev_str, detector, title, description, src_str, dst_str, port_i64, meta_str) =
-            row;
+        let (
+            id,
+            ts_str,
+            sev_str,
+            detector,
+            title,
+            description,
+            src_str,
+            dst_str,
+            port_i64,
+            meta_str,
+        ) = row;
 
         let timestamp = DateTime::parse_from_rfc3339(&ts_str)
             .map(|dt| dt.with_timezone(&Utc))
@@ -619,7 +640,7 @@ impl SqliteAlertStore {
              LEFT JOIN devices d ON d.ip = a.src_ip
              WHERE a.severity_rank >= ?1",
         );
-        let min_rank = i64::from(filter.min_severity.unwrap_or(Severity::Low).rank());
+        let min_rank = filter.min_severity.unwrap_or(Severity::Low).rank();
         let mut bind: Vec<SqlValue> = vec![SqlValue::Integer(min_rank)];
 
         if let Some(ref det) = filter.detector {
@@ -781,22 +802,45 @@ mod tests {
         let store = SqliteAlertStore::open_in_memory().expect("open in-memory db");
 
         store
-            .insert(&make_alert(1_700_000_001_000_000, Severity::Low, "low-1", 80))
+            .insert(&make_alert(
+                1_700_000_001_000_000,
+                Severity::Low,
+                "low-1",
+                80,
+            ))
             .unwrap();
         store
-            .insert(&make_alert(1_700_000_002_000_000, Severity::Medium, "med-1", 443))
+            .insert(&make_alert(
+                1_700_000_002_000_000,
+                Severity::Medium,
+                "med-1",
+                443,
+            ))
             .unwrap();
         store
-            .insert(&make_alert(1_700_000_003_000_000, Severity::High, "high-1", 22))
+            .insert(&make_alert(
+                1_700_000_003_000_000,
+                Severity::High,
+                "high-1",
+                22,
+            ))
             .unwrap();
         store
-            .insert(&make_alert(1_700_000_004_000_000, Severity::Critical, "crit-1", 53))
+            .insert(&make_alert(
+                1_700_000_004_000_000,
+                Severity::Critical,
+                "crit-1",
+                53,
+            ))
             .unwrap();
 
         let all = store.query_recent(10, None).unwrap();
         assert_eq!(all.len(), 4);
         assert_eq!(all[0].alert.title, "crit-1");
-        assert_eq!(store.get_by_id(all[0].id).unwrap().unwrap().alert.title, "crit-1");
+        assert_eq!(
+            store.get_by_id(all[0].id).unwrap().unwrap().alert.title,
+            "crit-1"
+        );
         assert!(store.get_by_id(999_999).unwrap().is_none());
         assert_eq!(all[3].alert.title, "low-1");
         assert_eq!(all[0].alert.dst_port, 53);
@@ -901,7 +945,12 @@ mod tests {
     fn upsert_device_auto_overwrites_stale_fields_on_dhcp_mac_change() {
         let store = SqliteAlertStore::open_in_memory().unwrap();
         store
-            .upsert_device_auto("192.168.1.42", Some("Old-Laptop"), Some("AA:BB:CC:11:22:33"), Some("Apple"))
+            .upsert_device_auto(
+                "192.168.1.42",
+                Some("Old-Laptop"),
+                Some("AA:BB:CC:11:22:33"),
+                Some("Apple"),
+            )
             .unwrap();
         // Same MAC keeps existing COALESCE values when incoming fields are None.
         store
@@ -955,9 +1004,7 @@ mod tests {
     #[test]
     fn query_filtered_pushes_detector_search_and_trusted_suppression_to_sql() {
         let store = SqliteAlertStore::open_in_memory().unwrap();
-        store
-            .set_device_name("192.168.1.10", "Kitchen-PC")
-            .unwrap();
+        store.set_device_name("192.168.1.10", "Kitchen-PC").unwrap();
 
         let mut scan = make_alert(1_700_000_001_000_000, Severity::Medium, "scan-1", 22);
         scan.detector = "port_scan".to_string();

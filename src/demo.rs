@@ -287,12 +287,8 @@ impl PacketSource for DemoPacketSource {
                 frame
             }
             DemoStep::PortScan(i) => {
-                let frame = build_tcp_syn_frame(
-                    [192, 168, 1, 50],
-                    [10, 0, 0, 10],
-                    45_000 + i,
-                    20 + i,
-                )?;
+                let frame =
+                    build_tcp_syn_frame([192, 168, 1, 50], [10, 0, 0, 10], 45_000 + i, 20 + i)?;
                 self.ts += 40_000;
                 self.step = if i + 1 < 25 {
                     DemoStep::PortScan(i + 1)
@@ -323,8 +319,7 @@ impl PacketSource for DemoPacketSource {
                 frame
             }
             DemoStep::ExfilSyn => {
-                let frame =
-                    build_tcp_syn_frame([192, 168, 1, 88], [203, 0, 113, 42], 60_001, 443)?;
+                let frame = build_tcp_syn_frame([192, 168, 1, 88], [203, 0, 113, 42], 60_001, 443)?;
                 self.exfil_cseq = self.exfil_cseq.wrapping_add(1);
                 self.ts += 10_000;
                 self.step = DemoStep::ExfilClientHello;
@@ -441,6 +436,9 @@ mod tests {
         }
         let (_bytes, written) = generate_demo_pcap_bytes().unwrap();
         assert_eq!(streamed, written);
-        assert_eq!(streamed, 3 + 1 + 1 + 4 + 25 + 6 + 1 + 1 + 1 + 1 + EXFIL_CHUNK_COUNT);
+        assert_eq!(
+            streamed,
+            3 + 1 + 1 + 4 + 25 + 6 + 1 + 1 + 1 + 1 + EXFIL_CHUNK_COUNT
+        );
     }
 }

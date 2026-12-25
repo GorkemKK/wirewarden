@@ -78,7 +78,8 @@ pub struct DataExfiltrationDetector {
 impl DataExfiltrationDetector {
     pub fn new(bytes_threshold: u64, ratio_threshold: f64) -> Self {
         let alert_ttl_us = DEFAULT_ALERT_TTL_SECS.saturating_mul(1_000_000);
-        let baseline_idle_us = alert_ttl_us.min(DEFAULT_BASELINE_IDLE_SECS.saturating_mul(1_000_000));
+        let baseline_idle_us =
+            alert_ttl_us.min(DEFAULT_BASELINE_IDLE_SECS.saturating_mul(1_000_000));
         let agg_window_us = alert_ttl_us.min(DEFAULT_AGG_WINDOW_SECS.saturating_mul(1_000_000));
         Self {
             bytes_threshold,
@@ -137,7 +138,9 @@ impl DataExfiltrationDetector {
         if bytes_out == 0 || bytes_out < self.min_baseline_bytes {
             return;
         }
-        if !self.device_baselines.contains_key(&ip) && self.device_baselines.len() >= DEFAULT_MAX_DEVICES {
+        if !self.device_baselines.contains_key(&ip)
+            && self.device_baselines.len() >= DEFAULT_MAX_DEVICES
+        {
             if let Some((_, oldest_ip)) = self.baseline_expiry.pop_first() {
                 self.device_baselines.remove(&oldest_ip);
             }
@@ -170,30 +173,35 @@ impl DataExfiltrationDetector {
         }
     }
 
-    fn record_flow_snapshot(&mut self, flow: &FlowRecord, now_us: u64) -> (u64, u64, bool, Option<(PairKey, u64, u64)>) {
+    fn record_flow_snapshot(
+        &mut self,
+        flow: &FlowRecord,
+        now_us: u64,
+    ) -> (u64, u64, bool, Option<(PairKey, u64, u64)>) {
         if let Some(prev) = self.observed_flows.get_mut(&flow.key) {
             self.observed_expiry.remove(&(prev.last_seen_us, flow.key));
-            let (delta_out, delta_in, is_new_flow, flipped) = if prev.initiator_ip != flow.initiator_ip {
-                let old_pair = (prev.initiator_ip, prev.responder_ip);
-                let old_out = prev.bytes_out;
-                let old_in = prev.bytes_in;
-                prev.initiator_ip = flow.initiator_ip;
-                prev.responder_ip = flow.responder_ip;
-                prev.bytes_out = flow.bytes_out;
-                prev.bytes_in = flow.bytes_in;
-                (
-                    flow.bytes_out,
-                    flow.bytes_in,
-                    true,
-                    Some((old_pair, old_out, old_in)),
-                )
-            } else {
-                let d_out = flow.bytes_out.saturating_sub(prev.bytes_out);
-                let d_in = flow.bytes_in.saturating_sub(prev.bytes_in);
-                prev.bytes_out = prev.bytes_out.max(flow.bytes_out);
-                prev.bytes_in = prev.bytes_in.max(flow.bytes_in);
-                (d_out, d_in, false, None)
-            };
+            let (delta_out, delta_in, is_new_flow, flipped) =
+                if prev.initiator_ip != flow.initiator_ip {
+                    let old_pair = (prev.initiator_ip, prev.responder_ip);
+                    let old_out = prev.bytes_out;
+                    let old_in = prev.bytes_in;
+                    prev.initiator_ip = flow.initiator_ip;
+                    prev.responder_ip = flow.responder_ip;
+                    prev.bytes_out = flow.bytes_out;
+                    prev.bytes_in = flow.bytes_in;
+                    (
+                        flow.bytes_out,
+                        flow.bytes_in,
+                        true,
+                        Some((old_pair, old_out, old_in)),
+                    )
+                } else {
+                    let d_out = flow.bytes_out.saturating_sub(prev.bytes_out);
+                    let d_in = flow.bytes_in.saturating_sub(prev.bytes_in);
+                    prev.bytes_out = prev.bytes_out.max(flow.bytes_out);
+                    prev.bytes_in = prev.bytes_in.max(flow.bytes_in);
+                    (d_out, d_in, false, None)
+                };
             prev.last_seen_us = prev.last_seen_us.max(now_us);
             self.observed_expiry.insert((prev.last_seen_us, flow.key));
             return (delta_out, delta_in, is_new_flow, flipped);
@@ -205,7 +213,9 @@ impl DataExfiltrationDetector {
         if self.observed_flows.len() >= self.max_alerted_flows {
             if let Some((_, oldest_key)) = self.observed_expiry.pop_first() {
                 if let Some(snap) = self.observed_flows.remove(&oldest_key) {
-                    if !snap.alerted && !snap.folded && !self.alerted_flows.contains_key(&oldest_key)
+                    if !snap.alerted
+                        && !snap.folded
+                        && !self.alerted_flows.contains_key(&oldest_key)
                     {
                         self.fold_into_baseline(
                             snap.initiator_ip,
@@ -320,7 +330,11 @@ impl DataExfiltrationDetector {
         let fold_args = self.observed_flows.get_mut(&flow.key).and_then(|snap| {
             if !snap.alerted && !snap.folded {
                 snap.folded = true;
-                Some((snap.initiator_ip, snap.bytes_out, snap.last_seen_us.max(now_us)))
+                Some((
+                    snap.initiator_ip,
+                    snap.bytes_out,
+                    snap.last_seen_us.max(now_us),
+                ))
             } else {
                 None
             }
@@ -728,7 +742,10 @@ mod tests {
         let f2 = tracker.update(&p2);
         detector.inspect(&p2, f2);
 
-        let snap = detector.observed_flows.get(&f2.key).expect("snapshot exists");
+        let snap = detector
+            .observed_flows
+            .get(&f2.key)
+            .expect("snapshot exists");
         assert_eq!(snap.last_seen_us, 10_000_000);
     }
 

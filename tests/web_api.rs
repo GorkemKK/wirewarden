@@ -136,7 +136,10 @@ fn build_minimal_pcapng() -> Vec<u8> {
     out
 }
 
-fn extract_js_object_keys(src: &str, open_brace_idx: usize) -> (BTreeMap<String, Option<BTreeSet<String>>>, usize) {
+fn extract_js_object_keys(
+    src: &str,
+    open_brace_idx: usize,
+) -> (BTreeMap<String, Option<BTreeSet<String>>>, usize) {
     let bytes = src.as_bytes();
     assert_eq!(bytes[open_brace_idx], b'{');
     let mut keys = BTreeMap::new();
@@ -311,7 +314,9 @@ async fn web_dashboard_and_api_end_to_end() {
         },
     ];
     let app = build_router(state);
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind ephemeral port");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral port");
     let port = listener.local_addr().unwrap().port();
 
     let server = tokio::spawn(async move {
@@ -370,8 +375,14 @@ async fn web_dashboard_and_api_end_to_end() {
     let arr = alerts.as_array().expect("alerts array");
     assert_eq!(arr.len(), 2);
     for item in arr {
-        assert!(!item["advice"]["plain_explanation"].as_str().unwrap().is_empty());
-        assert!(!item["advice"]["recommended_action"].as_str().unwrap().is_empty());
+        assert!(!item["advice"]["plain_explanation"]
+            .as_str()
+            .unwrap()
+            .is_empty());
+        assert!(!item["advice"]["recommended_action"]
+            .as_str()
+            .unwrap()
+            .is_empty());
     }
 
     // 4b. AI status & IP profile endpoints (strictly offline by default)
@@ -395,7 +406,8 @@ async fn web_dashboard_and_api_end_to_end() {
 
     // 4c. Alert investigation endpoint
     let first_id = arr[0]["id"].as_i64().expect("alert id");
-    let (status, body) = send_http(port, "POST", &format!("/api/alerts/{first_id}/investigate")).await;
+    let (status, body) =
+        send_http(port, "POST", &format!("/api/alerts/{first_id}/investigate")).await;
     assert_eq!(status, 200);
     let report: serde_json::Value = serde_json::from_str(&body).expect("valid investigation JSON");
     assert_eq!(report["alert_id"], first_id);
@@ -416,7 +428,10 @@ async fn web_dashboard_and_api_end_to_end() {
         summary_en["status_label"].as_str().unwrap(),
         "Safe" | "Needs Attention" | "Risky" | "Critical Threat"
     ));
-    assert!(summary_en["headline"].as_str().unwrap().contains("alerts found"));
+    assert!(summary_en["headline"]
+        .as_str()
+        .unwrap()
+        .contains("alerts found"));
 
     let (status, body) = send_http(port, "GET", "/api/alerts?min_severity=high&lang=en").await;
     assert_eq!(status, 200);
@@ -437,7 +452,10 @@ async fn web_dashboard_and_api_end_to_end() {
     assert_eq!(status, 200);
     let ip_en: serde_json::Value = serde_json::from_str(&body).expect("valid EN IP JSON");
     assert_eq!(ip_en["scope_label"], "Local Network Device (LAN)");
-    assert!(ip_en["how_to_find"][0].as_str().unwrap().contains("Connected Devices"));
+    assert!(ip_en["how_to_find"][0]
+        .as_str()
+        .unwrap()
+        .contains("Connected Devices"));
 
     let (status, body) = send_http(
         port,

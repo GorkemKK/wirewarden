@@ -370,12 +370,7 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
 
-    fn sample_alert(
-        severity: Severity,
-        detector: &str,
-        src: [u8; 4],
-        dst: [u8; 4],
-    ) -> Alert {
+    fn sample_alert(severity: Severity, detector: &str, src: [u8; 4], dst: [u8; 4]) -> Alert {
         Alert::from_packet_time(
             1_700_000_000_000_000,
             severity,
@@ -407,7 +402,12 @@ mod tests {
 
     #[test]
     fn formats_discord_embed_payload() {
-        let alert = sample_alert(Severity::Critical, "syn_flood", [10, 0, 0, 1], [10, 0, 0, 2]);
+        let alert = sample_alert(
+            Severity::Critical,
+            "syn_flood",
+            [10, 0, 0, 1],
+            [10, 0, 0, 2],
+        );
         let cfg = WebhookConfig::new("https://discord.com/api/webhooks/x", WebhookFormat::Discord);
         let payload = format_webhook_payload(&alert, &cfg);
 
@@ -455,7 +455,12 @@ mod tests {
         let med = sample_alert(Severity::Medium, "port_scan", [10, 0, 0, 1], [10, 0, 0, 2]);
         let high = sample_alert(Severity::High, "port_scan", [10, 0, 0, 1], [10, 0, 0, 2]);
         let diff_dst = sample_alert(Severity::High, "port_scan", [10, 0, 0, 1], [10, 0, 0, 3]);
-        let diff_det = sample_alert(Severity::Critical, "syn_flood", [10, 0, 0, 1], [10, 0, 0, 2]);
+        let diff_det = sample_alert(
+            Severity::Critical,
+            "syn_flood",
+            [10, 0, 0, 1],
+            [10, 0, 0, 2],
+        );
 
         assert!(!filter.should_send(&low, t0));
         assert!(!filter.should_send(&med, t0));

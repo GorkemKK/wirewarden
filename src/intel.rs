@@ -358,39 +358,123 @@ pub fn describe_port(port: u16) -> Option<(&'static str, &'static str)> {
 pub fn describe_port_lang(port: u16, lang: Lang) -> Option<(&'static str, &'static str)> {
     if lang == Lang::En {
         return match port {
-            22 => Some(("SSH (Remote Terminal)", "Management port; sensitive to unauthorized attempts.")),
-            23 => Some(("Telnet (Unencrypted Remote Access)", "Old and insecure protocol; recommended to keep closed.")),
-            53 => Some(("DNS (Domain Name Lookup)", "Address resolution service; can be abused for tunneling.")),
-            80 => Some(("HTTP (Unencrypted Web)", "Standard web traffic; carries data without encryption.")),
-            443 => Some(("HTTPS (Encrypted Web/TLS)", "Normal web and cloud traffic; data exfiltration can also hide here.")),
-            445 => Some(("SMB (Windows File Sharing)", "Frequently targeted by ransomware and lateral movement.")),
-            1433 => Some(("MSSQL (Database)", "Should not be exposed to the internet or unnecessary devices.")),
-            3306 => Some(("MySQL (Database)", "Should not be exposed to the internet or unnecessary devices.")),
-            3389 => Some(("RDP (Remote Desktop)", "One of the most frequent targets of brute-force attacks.")),
-            4444 => Some(("Known Backdoor / C2 Port (4444)", "Often associated with Metasploit and malware.")),
-            5432 => Some(("PostgreSQL (Database)", "Should not be exposed to the internet or unnecessary devices.")),
-            5900 => Some(("VNC (Remote Screen)", "Poses remote control risk when protected by a weak password.")),
-            6379 => Some(("Redis (Cache/Database)", "High risk in setups without authentication.")),
-            8080 | 8443 => Some(("Alternate Web / Proxy Port", "Used by application servers or proxy tools.")),
+            22 => Some((
+                "SSH (Remote Terminal)",
+                "Management port; sensitive to unauthorized attempts.",
+            )),
+            23 => Some((
+                "Telnet (Unencrypted Remote Access)",
+                "Old and insecure protocol; recommended to keep closed.",
+            )),
+            53 => Some((
+                "DNS (Domain Name Lookup)",
+                "Address resolution service; can be abused for tunneling.",
+            )),
+            80 => Some((
+                "HTTP (Unencrypted Web)",
+                "Standard web traffic; carries data without encryption.",
+            )),
+            443 => Some((
+                "HTTPS (Encrypted Web/TLS)",
+                "Normal web and cloud traffic; data exfiltration can also hide here.",
+            )),
+            445 => Some((
+                "SMB (Windows File Sharing)",
+                "Frequently targeted by ransomware and lateral movement.",
+            )),
+            1433 => Some((
+                "MSSQL (Database)",
+                "Should not be exposed to the internet or unnecessary devices.",
+            )),
+            3306 => Some((
+                "MySQL (Database)",
+                "Should not be exposed to the internet or unnecessary devices.",
+            )),
+            3389 => Some((
+                "RDP (Remote Desktop)",
+                "One of the most frequent targets of brute-force attacks.",
+            )),
+            4444 => Some((
+                "Known Backdoor / C2 Port (4444)",
+                "Often associated with Metasploit and malware.",
+            )),
+            5432 => Some((
+                "PostgreSQL (Database)",
+                "Should not be exposed to the internet or unnecessary devices.",
+            )),
+            5900 => Some((
+                "VNC (Remote Screen)",
+                "Poses remote control risk when protected by a weak password.",
+            )),
+            6379 => Some((
+                "Redis (Cache/Database)",
+                "High risk in setups without authentication.",
+            )),
+            8080 | 8443 => Some((
+                "Alternate Web / Proxy Port",
+                "Used by application servers or proxy tools.",
+            )),
             _ => None,
         };
     }
 
     match port {
-        22 => Some(("SSH (Uzak Terminal)", "Yönetim portu; yetkisiz denemelere karşı hassastır.")),
-        23 => Some(("Telnet (Şifresiz Uzak Erişim)", "Eski ve güvensiz bir protokoldür; kapalı olması önerilir.")),
-        53 => Some(("DNS (Alan Adı Sorgu)", "İnternet adres çözümleme servisi; tünelleme için kötüye kullanılabilir.")),
-        80 => Some(("HTTP (Şifresiz Web)", "Standart web trafiği; şifrelemesiz veri taşır.")),
-        443 => Some(("HTTPS (Şifreli Web/TLS)", "Normal web ve bulut trafiğidir; veri sızdırma da bu porttan gizlenebilir.")),
-        445 => Some(("SMB (Windows Dosya Paylaşımı)", "Fidye yazılımları ve yanal hareket için sık hedef alınır.")),
-        1433 => Some(("MSSQL (Veritabanı)", "İnternete veya gereksiz cihazlara açık olmamalıdır.")),
-        3306 => Some(("MySQL (Veritabanı)", "İnternete veya gereksiz cihazlara açık olmamalıdır.")),
-        3389 => Some(("RDP (Uzak Masaüstü)", "Kaba kuvvet saldırılarının en sık hedefidir.")),
-        4444 => Some(("Bilinen Arka Kapı / C2 Portu (4444)", "Sıklıkla Metasploit ve zararlı yazılımlarla ilişkilendirilir.")),
-        5432 => Some(("PostgreSQL (Veritabanı)", "İnternete veya gereksiz cihazlara açık olmamalıdır.")),
-        5900 => Some(("VNC (Uzak Ekran)", "Zayıf şifre durumunda uzaktan kontrol riski taşır.")),
-        6379 => Some(("Redis (Önbellek/Veritabanı)", "Kimlik doğrulamasız kurulumlarda yüksek risk oluşturur.")),
-        8080 | 8443 => Some(("Alternatif Web / Proxy Portu", "Uygulama sunucuları veya proxy araçları tarafından kullanılır.")),
+        22 => Some((
+            "SSH (Uzak Terminal)",
+            "Yönetim portu; yetkisiz denemelere karşı hassastır.",
+        )),
+        23 => Some((
+            "Telnet (Şifresiz Uzak Erişim)",
+            "Eski ve güvensiz bir protokoldür; kapalı olması önerilir.",
+        )),
+        53 => Some((
+            "DNS (Alan Adı Sorgu)",
+            "İnternet adres çözümleme servisi; tünelleme için kötüye kullanılabilir.",
+        )),
+        80 => Some((
+            "HTTP (Şifresiz Web)",
+            "Standart web trafiği; şifrelemesiz veri taşır.",
+        )),
+        443 => Some((
+            "HTTPS (Şifreli Web/TLS)",
+            "Normal web ve bulut trafiğidir; veri sızdırma da bu porttan gizlenebilir.",
+        )),
+        445 => Some((
+            "SMB (Windows Dosya Paylaşımı)",
+            "Fidye yazılımları ve yanal hareket için sık hedef alınır.",
+        )),
+        1433 => Some((
+            "MSSQL (Veritabanı)",
+            "İnternete veya gereksiz cihazlara açık olmamalıdır.",
+        )),
+        3306 => Some((
+            "MySQL (Veritabanı)",
+            "İnternete veya gereksiz cihazlara açık olmamalıdır.",
+        )),
+        3389 => Some((
+            "RDP (Uzak Masaüstü)",
+            "Kaba kuvvet saldırılarının en sık hedefidir.",
+        )),
+        4444 => Some((
+            "Bilinen Arka Kapı / C2 Portu (4444)",
+            "Sıklıkla Metasploit ve zararlı yazılımlarla ilişkilendirilir.",
+        )),
+        5432 => Some((
+            "PostgreSQL (Veritabanı)",
+            "İnternete veya gereksiz cihazlara açık olmamalıdır.",
+        )),
+        5900 => Some((
+            "VNC (Uzak Ekran)",
+            "Zayıf şifre durumunda uzaktan kontrol riski taşır.",
+        )),
+        6379 => Some((
+            "Redis (Önbellek/Veritabanı)",
+            "Kimlik doğrulamasız kurulumlarda yüksek risk oluşturur.",
+        )),
+        8080 | 8443 => Some((
+            "Alternatif Web / Proxy Portu",
+            "Uygulama sunucuları veya proxy araçları tarafından kullanılır.",
+        )),
         _ => None,
     }
 }
@@ -536,9 +620,7 @@ pub fn lookup_oui_vendor(mac: &str) -> Option<&'static str> {
         // Raspberry Pi
         "28:CD:C1" | "B8:27:EB" | "D8:3A:DD" | "DC:A6:32" | "E4:5F:01" => Some("Raspberry Pi"),
         // Sony
-        "00:04:1F" | "00:13:A9" | "00:15:C1" | "00:1D:0D" | "00:24:8D" | "70:9E:29" => {
-            Some("Sony")
-        }
+        "00:04:1F" | "00:13:A9" | "00:15:C1" | "00:1D:0D" | "00:24:8D" | "70:9E:29" => Some("Sony"),
         // Nintendo
         "00:09:BF" | "00:17:AB" | "00:1B:7A" | "00:1F:32" | "00:23:CC" | "34:AF:2C" => {
             Some("Nintendo")
@@ -559,9 +641,7 @@ pub fn lookup_oui_vendor(mac: &str) -> Option<&'static str> {
         // HP
         "00:11:0A" | "00:1B:78" | "00:1F:29" | "00:23:7D" | "3C:D9:2B" | "78:AC:C0" => Some("HP"),
         // Dell
-        "00:14:22" | "00:18:8B" | "00:1D:09" | "00:1E:C9" | "14:FE:B5" | "B8:2A:72" => {
-            Some("Dell")
-        }
+        "00:14:22" | "00:18:8B" | "00:1D:09" | "00:1E:C9" | "14:FE:B5" | "B8:2A:72" => Some("Dell"),
         // Acer
         "00:01:24" | "C0:98:79" => Some("Acer"),
         // Motorola
@@ -665,7 +745,8 @@ pub fn device_lookup_steps_lang(
         IpScope::Loopback => vec![if is_en {
             "This address represents the computer running Wirewarden itself.".to_string()
         } else {
-            "Bu adres doğrudan Wirewarden'ın çalıştığı bilgisayarın kendisini temsil eder.".to_string()
+            "Bu adres doğrudan Wirewarden'ın çalıştığı bilgisayarın kendisini temsil eder."
+                .to_string()
         }],
         IpScope::DocumentationTest => vec![if is_en {
             format!(
@@ -733,7 +814,12 @@ struct DnsGoogleAnswer {
 pub async fn enrich_public_ip(
     client: &reqwest::Client,
     ip: IpAddr,
-) -> Option<(Option<String>, Option<String>, Option<String>, Option<String>)> {
+) -> Option<(
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+)> {
     if classify_ip(ip) != IpScope::PublicInternet {
         return None;
     }
@@ -756,7 +842,10 @@ pub async fn enrich_public_ip(
 
     let (org_isp, asn) = match body.connection {
         Some(c) => {
-            let org = c.org.filter(|s| !s.is_empty()).or_else(|| c.isp.filter(|s| !s.is_empty()));
+            let org = c
+                .org
+                .filter(|s| !s.is_empty())
+                .or_else(|| c.isp.filter(|s| !s.is_empty()));
             let asn = c.asn.map(|n| format!("AS{n}"));
             (org, asn)
         }
@@ -940,8 +1029,7 @@ fn resolve_provider(cfg: &AiConfig) -> ResolvedProvider {
 
     match wanted.as_str() {
         "openai" | "openai-compatible" | "openai_compatible" | "lmstudio" | "vllm" => {
-            let base_url =
-                custom_base_url.unwrap_or_else(|| DEFAULT_OPENAI_BASE_URL.to_string());
+            let base_url = custom_base_url.unwrap_or_else(|| DEFAULT_OPENAI_BASE_URL.to_string());
             if let Some(key) = openai_key {
                 pick_openai(key, base_url)
             } else if is_loopback_base_url(&base_url) {
@@ -1130,7 +1218,10 @@ pub fn build_smart_report_lang(
     // Port context
     if let Some((svc, hint)) = describe_port_lang(alert.dst_port, lang) {
         if is_en {
-            evidence.push(format!("Target port {}: {} — {}", alert.dst_port, svc, hint));
+            evidence.push(format!(
+                "Target port {}: {} — {}",
+                alert.dst_port, svc, hint
+            ));
         } else {
             evidence.push(format!("Hedef port {}: {} — {}", alert.dst_port, svc, hint));
         }
@@ -1180,7 +1271,10 @@ pub fn build_smart_report_lang(
             if is_en {
                 evidence.push("Public ISP/country lookup returned no data for this external IP; evaluate with caution.".to_string());
             } else {
-                evidence.push("Hedef dış IP için açık ISS/ülke kaydı alınamadı; dikkatli değerlendirin.".to_string());
+                evidence.push(
+                    "Hedef dış IP için açık ISS/ülke kaydı alınamadı; dikkatli değerlendirin."
+                        .to_string(),
+                );
             }
             risk_score += 5;
         }
@@ -1211,7 +1305,9 @@ pub fn build_smart_report_lang(
             if unique_ports >= 30 {
                 risk_score += 22;
                 evidence.push(if is_en {
-                    format!("{unique_ports} different ports scanned (high-intensity reconnaissance).")
+                    format!(
+                        "{unique_ports} different ports scanned (high-intensity reconnaissance)."
+                    )
                 } else {
                     format!("{unique_ports} farklı port tarandı (yüksek yoğunluklu keşif).")
                 });
@@ -1231,9 +1327,15 @@ pub fn build_smart_report_lang(
                     possible_causes.push("Activity between two local devices may come from a demo .pcap simulation or normal home network discovery.".to_string());
                 }
 
-                recommended_steps.push(format!("Check which device owns {} using your router/modem DHCP list or `arp -a`.", alert.src_ip));
+                recommended_steps.push(format!(
+                    "Check which device owns {} using your router/modem DHCP list or `arp -a`.",
+                    alert.src_ip
+                ));
                 recommended_steps.push("If it is an unknown device, change your Wi-Fi password and block it on your router.".to_string());
-                recommended_steps.push(format!("Keep unnecessary remote access ports (SSH/RDP/SMB) closed on {}.", alert.dst_ip));
+                recommended_steps.push(format!(
+                    "Keep unnecessary remote access ports (SSH/RDP/SMB) closed on {}.",
+                    alert.dst_ip
+                ));
 
                 format!(
                     "Device {} probed {} different ports on {} in a short time. This behavior suggests network discovery or port scanner usage.",
@@ -1250,7 +1352,10 @@ pub fn build_smart_report_lang(
 
                 recommended_steps.push(format!("{} IP'sinin hangi cihaza ait olduğunu modem/router DHCP listesinden veya `arp -a` ile kontrol edin.", alert.src_ip));
                 recommended_steps.push("Tanımadığınız bir cihazsa Wi-Fi şifrenizi yenileyin ve cihazı modemden engelleyin.".to_string());
-                recommended_steps.push(format!("{} cihazında gereksiz uzak erişim portlarını (SSH/RDP/SMB) kapalı tutun.", alert.dst_ip));
+                recommended_steps.push(format!(
+                    "{} cihazında gereksiz uzak erişim portlarını (SSH/RDP/SMB) kapalı tutun.",
+                    alert.dst_ip
+                ));
 
                 format!(
                     "{} cihazı {} üzerinde kısa sürede {} farklı kapıyı (portu) yokladı. Bu davranış ağ keşfi veya tarama aracı kullanımına işaret eder.",
@@ -1277,10 +1382,19 @@ pub fn build_smart_report_lang(
 
             if is_en {
                 possible_causes.push("A denial-of-service (DoS/DDoS) attack may be attempting to slow down the target device.".to_string());
-                possible_causes.push("A malfunctioning app or network driver may be repeatedly trying to reconnect.".to_string());
+                possible_causes.push(
+                    "A malfunctioning app or network driver may be repeatedly trying to reconnect."
+                        .to_string(),
+                );
 
-                recommended_steps.push("Enable SYN flood protection or rate-limiting on your router/firewall.".to_string());
-                recommended_steps.push("If the traffic originates externally, ask your ISP for filtering assistance.".to_string());
+                recommended_steps.push(
+                    "Enable SYN flood protection or rate-limiting on your router/firewall."
+                        .to_string(),
+                );
+                recommended_steps.push(
+                    "If the traffic originates externally, ask your ISP for filtering assistance."
+                        .to_string(),
+                );
 
                 format!(
                     "{} is receiving an abnormal rate of connection requests (SYN). Because connections remain half-open, slowdowns or outages may occur.",
@@ -1334,8 +1448,16 @@ pub fn build_smart_report_lang(
                     )
                 });
             }
-            if let Some(base_flows) = alert.metadata.get("baseline_flows").and_then(|v| v.as_u64()) {
-                let base_bytes = alert.metadata.get("baseline_bytes_out").and_then(|v| v.as_u64()).unwrap_or(0);
+            if let Some(base_flows) = alert
+                .metadata
+                .get("baseline_flows")
+                .and_then(|v| v.as_u64())
+            {
+                let base_bytes = alert
+                    .metadata
+                    .get("baseline_bytes_out")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
                 evidence.push(if is_en {
                     format!(
                         "Noticeable spike compared to this device's historical baseline ({base_flows} flows, avg {}).",
@@ -1349,7 +1471,8 @@ pub fn build_smart_report_lang(
                 });
             } else {
                 evidence.push(if is_en {
-                    "Not enough historical traffic baseline has been collected for this device yet.".to_string()
+                    "Not enough historical traffic baseline has been collected for this device yet."
+                        .to_string()
                 } else {
                     "Bu cihaz için henüz yeterli geçmiş trafik taban çizgisi oluşmadı.".to_string()
                 });
@@ -1362,10 +1485,16 @@ pub fn build_smart_report_lang(
                 .unwrap_or_default();
 
             if is_en {
-                possible_causes.push("Malware or a compromised app may be copying your files to an external server.".to_string());
+                possible_causes.push(
+                    "Malware or a compromised app may be copying your files to an external server."
+                        .to_string(),
+                );
                 possible_causes.push("An intentional large cloud backup (Drive, OneDrive, iCloud), video upload, or VPN traffic can look similar.".to_string());
 
-                recommended_steps.push(format!("Confirm whether a file upload or backup was running on {} around this time.", alert.src_ip));
+                recommended_steps.push(format!(
+                    "Confirm whether a file upload or backup was running on {} around this time.",
+                    alert.src_ip
+                ));
                 recommended_steps.push(format!("If destination {} belongs to an unfamiliar org/country, temporarily disconnect the device and run an antivirus scan.", alert.dst_ip));
 
                 format!(
@@ -1407,14 +1536,24 @@ pub fn build_smart_report_lang(
             } else if entropy >= 3.6 {
                 risk_score += 10;
                 evidence.push(if is_en {
-                    format!("Subdomain randomness (entropy) is suspiciously elevated: {entropy:.2}.")
+                    format!(
+                        "Subdomain randomness (entropy) is suspiciously elevated: {entropy:.2}."
+                    )
                 } else {
                     format!("Alt alan adı rastgeleliği şüpheli düzeyde: {entropy:.2}.")
                 });
             }
             if !query.is_empty() {
-                let unique_subs = alert.metadata.get("unique_subdomains").and_then(|v| v.as_u64()).unwrap_or(1);
-                let base_dom = alert.metadata.get("base_domain").and_then(|v| v.as_str()).unwrap_or(query);
+                let unique_subs = alert
+                    .metadata
+                    .get("unique_subdomains")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1);
+                let base_dom = alert
+                    .metadata
+                    .get("base_domain")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(query);
                 evidence.push(if is_en {
                     format!(
                         "{unique_subs} unique suspicious subdomains were queried under '{base_dom}' (example: '{query}')."
@@ -1439,8 +1578,14 @@ pub fn build_smart_report_lang(
                 possible_causes.push("Malware or a suspicious browser extension may be embedding hidden data inside DNS queries to communicate externally.".to_string());
                 possible_causes.push("Rarely, some CDNs, antivirus tools, or telemetry services generate long random-looking subdomains.".to_string());
 
-                recommended_steps.push("If you do not recognize the queried domain, block it in your DNS/firewall.".to_string());
-                recommended_steps.push(format!("Check running applications on {} and run a full malware scan.", alert.src_ip));
+                recommended_steps.push(
+                    "If you do not recognize the queried domain, block it in your DNS/firewall."
+                        .to_string(),
+                );
+                recommended_steps.push(format!(
+                    "Check running applications on {} and run a full malware scan.",
+                    alert.src_ip
+                ));
 
                 format!(
                     "Device {} queried an unusually long, random/encoded-looking DNS domain. This pattern matches covert data exfiltration (DNS tunneling).",
@@ -1450,7 +1595,10 @@ pub fn build_smart_report_lang(
                 possible_causes.push("Zararlı yazılım veya şüpheli tarayıcı eklentisi DNS sorgularına gizli veri gömerek dışarıyla haberleşiyor olabilir.".to_string());
                 possible_causes.push("Nadir durumlarda bazı CDN, antivirüs veya telemetri servisleri uzun rastgele alt alan adları üretebilir.".to_string());
 
-                recommended_steps.push("Sorgulanan alan adını tanımıyorsanız DNS/güvenlik duvarından engelleyin.".to_string());
+                recommended_steps.push(
+                    "Sorgulanan alan adını tanımıyorsanız DNS/güvenlik duvarından engelleyin."
+                        .to_string(),
+                );
                 recommended_steps.push(format!("{} cihazında çalışan uygulamaları kontrol edip tam zararlı yazılım taraması yapın.", alert.src_ip));
 
                 format!(
@@ -1471,7 +1619,10 @@ pub fn build_smart_report_lang(
                 .get("state")
                 .and_then(|v| v.as_str())
                 .unwrap_or("ESTABLISHED");
-            if matches!(alert.dst_port, 4444 | 5555 | 6667 | 1337 | 31337 | 9001 | 9050) {
+            if matches!(
+                alert.dst_port,
+                4444 | 5555 | 6667 | 1337 | 31337 | 9001 | 9050
+            ) {
                 risk_score += 18;
             }
             if is_en {
@@ -1530,7 +1681,10 @@ pub fn build_smart_report_lang(
         }
         _ => {
             if is_en {
-                evidence.push(format!("Detector: {} | Severity: {}", alert.detector, alert.severity));
+                evidence.push(format!(
+                    "Detector: {} | Severity: {}",
+                    alert.detector, alert.severity
+                ));
                 possible_causes.push("An unexpected protocol or behavioral deviation may have occurred in network traffic.".to_string());
                 recommended_steps.push("Verify the source and destination devices and check for unexpected applications.".to_string());
                 format!(
@@ -1538,7 +1692,10 @@ pub fn build_smart_report_lang(
                     alert.src_ip, alert.dst_ip
                 )
             } else {
-                evidence.push(format!("Dedektör: {} | Önem: {}", alert.detector, alert.severity));
+                evidence.push(format!(
+                    "Dedektör: {} | Önem: {}",
+                    alert.detector, alert.severity
+                ));
                 possible_causes.push("Ağ trafiğinde beklenmeyen bir protokol veya davranış sapması gerçekleşmiş olabilir.".to_string());
                 recommended_steps.push("Kaynak ve hedef cihazları doğrulayıp beklenmeyen bir uygulama olup olmadığını kontrol edin.".to_string());
                 format!(
@@ -1574,7 +1731,8 @@ pub fn build_smart_report_lang(
         final_summary = if is_en {
             "Not sure yet — this device does not have a normal traffic baseline yet.".to_string()
         } else {
-            "Henüz emin değilim — bu cihazın normal trafik taban çizgisi henüz oluşmadı.".to_string()
+            "Henüz emin değilim — bu cihazın normal trafik taban çizgisi henüz oluşmadı."
+                .to_string()
         };
     }
 
@@ -1591,22 +1749,35 @@ pub fn build_smart_report_lang(
         });
         if evidence.is_empty() {
             evidence.push(if is_en {
-                "Synthetic/demo data marker detected (RFC 5737 / RFC 2606 / source=demo).".to_string()
+                "Synthetic/demo data marker detected (RFC 5737 / RFC 2606 / source=demo)."
+                    .to_string()
             } else {
-                "Sentetik/demo veri işareti tespit edildi (RFC 5737 / RFC 2606 / source=demo).".to_string()
+                "Sentetik/demo veri işareti tespit edildi (RFC 5737 / RFC 2606 / source=demo)."
+                    .to_string()
             });
         }
         if is_en {
             final_summary = "This alert was generated from sample/test (demo) data; it is not a real threat or attack.".to_string();
             possible_causes.clear();
-            possible_causes.push("An RFC 5737 test IP address or RFC 2606 example domain (example.com) is used.".to_string());
+            possible_causes.push(
+                "An RFC 5737 test IP address or RFC 2606 example domain (example.com) is used."
+                    .to_string(),
+            );
             recommended_steps.clear();
-            recommended_steps.push("No action is required; this record only demonstrates how the dashboard works.".to_string());
-            recommended_steps.push("Upload a .pcap file captured from your own network for real results.".to_string());
+            recommended_steps.push(
+                "No action is required; this record only demonstrates how the dashboard works."
+                    .to_string(),
+            );
+            recommended_steps.push(
+                "Upload a .pcap file captured from your own network for real results.".to_string(),
+            );
         } else {
             final_summary = "Bu uyarı örnek/test (demo) verisinden üretildi; gerçek bir tehdit veya saldırı değildir.".to_string();
             possible_causes.clear();
-            possible_causes.push("RFC 5737 test IP adresi veya RFC 2606 örnek alan adı (example.com) kullanılıyor.".to_string());
+            possible_causes.push(
+                "RFC 5737 test IP adresi veya RFC 2606 örnek alan adı (example.com) kullanılıyor."
+                    .to_string(),
+            );
             recommended_steps.clear();
             recommended_steps.push("Gerçek bir işlem yapmanız gerekmez; panelin nasıl çalıştığını göstermek için oluşturulmuş örnek bir kayıttır.".to_string());
             recommended_steps.push("Gerçek sonuçlar için kendi ağınızdan alınmış bir .pcap dosyasını yükleyebilirsiniz.".to_string());
@@ -1652,7 +1823,13 @@ struct AiVerdictPayload {
 fn sanitize_prompt_field(input: &str, max_chars: usize) -> String {
     let cleaned: String = input
         .chars()
-        .map(|c| if c == '\r' || c == '\n' || c == '\t' { ' ' } else { c })
+        .map(|c| {
+            if c == '\r' || c == '\n' || c == '\t' {
+                ' '
+            } else {
+                c
+            }
+        })
         .filter(|c| !c.is_control())
         .collect();
     let trimmed = cleaned.trim();
@@ -1666,25 +1843,16 @@ fn sanitize_prompt_field(input: &str, max_chars: usize) -> String {
 fn validate_openai_base_url(base_url: &str) -> Result<(), String> {
     let trimmed = base_url.trim();
     let lower = trimmed.to_ascii_lowercase();
-    let (is_https, rest) = if let Some(r) = trimmed
-        .get(8..)
-        .filter(|_| lower.starts_with("https://"))
-    {
-        (true, r)
-    } else if let Some(r) = trimmed
-        .get(7..)
-        .filter(|_| lower.starts_with("http://"))
-    {
-        (false, r)
-    } else {
-        return Err("AI base_url must use https:// (or http:// for loopback only)".to_string());
-    };
+    let (is_https, rest) =
+        if let Some(r) = trimmed.get(8..).filter(|_| lower.starts_with("https://")) {
+            (true, r)
+        } else if let Some(r) = trimmed.get(7..).filter(|_| lower.starts_with("http://")) {
+            (false, r)
+        } else {
+            return Err("AI base_url must use https:// (or http:// for loopback only)".to_string());
+        };
 
-    let authority = rest
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or("")
-        .trim();
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("").trim();
     if authority.is_empty() {
         return Err("AI base_url is missing a host".to_string());
     }
@@ -1823,6 +1991,7 @@ fn redact_profile_for_cloud(profile: &IpProfile) -> IpProfile {
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn redact_text_for_cloud(
     text: &str,
     raw_src_ip: &str,
@@ -1912,8 +2081,10 @@ fn build_ai_prompt_with_privacy(
     let title = sanitize_prompt_field(&title_raw, 200);
     let description = sanitize_prompt_field(&desc_raw, 400);
     let metadata = sanitize_prompt_field(&meta_val.to_string(), 800);
-    let src_info = sanitize_prompt_field(&serde_json::to_string(&src_prof).unwrap_or_default(), 600);
-    let dst_info = sanitize_prompt_field(&serde_json::to_string(&dst_prof).unwrap_or_default(), 600);
+    let src_info =
+        sanitize_prompt_field(&serde_json::to_string(&src_prof).unwrap_or_default(), 600);
+    let dst_info =
+        sanitize_prompt_field(&serde_json::to_string(&dst_prof).unwrap_or_default(), 600);
     if lang == Lang::En {
         return format!(
             "You are a network security assistant helping a non-technical home/office user in plain English.\n\
@@ -2111,16 +2282,24 @@ pub async fn investigate_alert_lang_with_client(
     lang: Lang,
 ) -> InvestigationReport {
     let (src_profile, dst_profile) = tokio::join!(
-        profile_ip_lang_with_client(client, stored.alert.src_ip, cfg.enable_internet_lookup, lang),
-        profile_ip_lang_with_client(client, stored.alert.dst_ip, cfg.enable_internet_lookup, lang),
+        profile_ip_lang_with_client(
+            client,
+            stored.alert.src_ip,
+            cfg.enable_internet_lookup,
+            lang
+        ),
+        profile_ip_lang_with_client(
+            client,
+            stored.alert.dst_ip,
+            cfg.enable_internet_lookup,
+            lang
+        ),
     );
 
-    let full_prompt = || {
-        build_ai_prompt_with_privacy(&stored.alert, &src_profile, &dst_profile, lang, false)
-    };
-    let redacted_prompt = || {
-        build_ai_prompt_with_privacy(&stored.alert, &src_profile, &dst_profile, lang, true)
-    };
+    let full_prompt =
+        || build_ai_prompt_with_privacy(&stored.alert, &src_profile, &dst_profile, lang, false);
+    let redacted_prompt =
+        || build_ai_prompt_with_privacy(&stored.alert, &src_profile, &dst_profile, lang, true);
     let mut base = build_smart_report_lang(
         stored.id,
         &stored.alert,
@@ -2246,21 +2425,39 @@ mod tests {
 
     #[test]
     fn classifies_ips_accurately() {
-        assert_eq!(classify_ip("192.168.1.50".parse().unwrap()), IpScope::PrivateLan);
-        assert_eq!(classify_ip("10.0.0.10".parse().unwrap()), IpScope::PrivateLan);
+        assert_eq!(
+            classify_ip("192.168.1.50".parse().unwrap()),
+            IpScope::PrivateLan
+        );
+        assert_eq!(
+            classify_ip("10.0.0.10".parse().unwrap()),
+            IpScope::PrivateLan
+        );
         assert_eq!(classify_ip("127.0.0.1".parse().unwrap()), IpScope::Loopback);
         assert_eq!(
             classify_ip("203.0.113.42".parse().unwrap()),
             IpScope::DocumentationTest
         );
-        assert_eq!(classify_ip("8.8.8.8".parse().unwrap()), IpScope::PublicInternet);
-        assert_eq!(known_service("8.8.8.8".parse().unwrap()), Some("Google Public DNS"));
+        assert_eq!(
+            classify_ip("8.8.8.8".parse().unwrap()),
+            IpScope::PublicInternet
+        );
+        assert_eq!(
+            known_service("8.8.8.8".parse().unwrap()),
+            Some("Google Public DNS")
+        );
     }
 
     #[test]
     fn formats_ipv4_ptr_name_and_describes_ports() {
-        assert_eq!(ipv4_to_ptr_name("8.8.8.8".parse().unwrap()), "8.8.8.8.in-addr.arpa");
-        assert_eq!(ipv4_to_ptr_name("1.2.3.4".parse().unwrap()), "4.3.2.1.in-addr.arpa");
+        assert_eq!(
+            ipv4_to_ptr_name("8.8.8.8".parse().unwrap()),
+            "8.8.8.8.in-addr.arpa"
+        );
+        assert_eq!(
+            ipv4_to_ptr_name("1.2.3.4".parse().unwrap()),
+            "4.3.2.1.in-addr.arpa"
+        );
         assert!(describe_port(22).unwrap().0.contains("SSH"));
         assert!(describe_port(445).unwrap().0.contains("SMB"));
         assert!(describe_port(12345).is_none());
@@ -2389,10 +2586,12 @@ mod tests {
 
     #[test]
     fn resolve_provider_supports_openai_compatible_loopback_endpoints() {
-        let mut cfg = AiConfig::default();
-        cfg.provider = "lmstudio".to_string();
-        cfg.base_url = Some("http://127.0.0.1:1234/v1".to_string());
-        cfg.model = Some("qwen2.5-7b-instruct".to_string());
+        let mut cfg = AiConfig {
+            provider: "lmstudio".to_string(),
+            base_url: Some("http://127.0.0.1:1234/v1".to_string()),
+            model: Some("qwen2.5-7b-instruct".to_string()),
+            ..Default::default()
+        };
         match resolve_provider(&cfg) {
             ResolvedProvider::OpenAi {
                 api_key,
@@ -2408,7 +2607,10 @@ mod tests {
 
         cfg.provider = "auto".to_string();
         cfg.base_url = Some("http://127.0.0.1:11434".to_string());
-        assert!(matches!(resolve_provider(&cfg), ResolvedProvider::Ollama { .. }));
+        assert!(matches!(
+            resolve_provider(&cfg),
+            ResolvedProvider::Ollama { .. }
+        ));
 
         cfg.provider = "gemini".to_string();
         cfg.base_url = None;
@@ -2418,10 +2620,19 @@ mod tests {
     #[test]
     fn classifies_cgnat_benchmarking_protocol_and_reserved_as_special() {
         assert_eq!(classify_ip("100.64.0.1".parse().unwrap()), IpScope::Special);
-        assert_eq!(classify_ip("100.127.255.254".parse().unwrap()), IpScope::Special);
-        assert_eq!(classify_ip("100.63.255.255".parse().unwrap()), IpScope::PublicInternet);
+        assert_eq!(
+            classify_ip("100.127.255.254".parse().unwrap()),
+            IpScope::Special
+        );
+        assert_eq!(
+            classify_ip("100.63.255.255".parse().unwrap()),
+            IpScope::PublicInternet
+        );
         assert_eq!(classify_ip("198.18.0.1".parse().unwrap()), IpScope::Special);
-        assert_eq!(classify_ip("198.19.255.1".parse().unwrap()), IpScope::Special);
+        assert_eq!(
+            classify_ip("198.19.255.1".parse().unwrap()),
+            IpScope::Special
+        );
         assert_eq!(classify_ip("192.0.0.1".parse().unwrap()), IpScope::Special);
         assert_eq!(classify_ip("240.0.0.1".parse().unwrap()), IpScope::Special);
     }
@@ -2447,7 +2658,9 @@ mod tests {
             false,
             Lang::En,
         );
-        assert!(scan_rep.summary.contains("probed 25 different ports on 192.168.1.10"));
+        assert!(scan_rep
+            .summary
+            .contains("probed 25 different ports on 192.168.1.10"));
 
         let live_alert = Alert::from_packet_time(
             1_700_000_000_000_000,
@@ -2517,8 +2730,10 @@ mod tests {
 
     #[tokio::test]
     async fn ai_status_and_oui_localize_vmware_and_engine_name() {
-        let mut cfg = AiConfig::default();
-        cfg.enabled = false;
+        let cfg = AiConfig {
+            enabled: false,
+            ..Default::default()
+        };
         assert_eq!(ai_status_lang(&cfg, Lang::En).await.model, "smart-engine");
         assert_eq!(ai_status_lang(&cfg, Lang::Tr).await.model, "akilli-motor");
         assert_eq!(lookup_oui_vendor("00:0C:29:11:22:33"), Some("VMware"));
@@ -2538,7 +2753,10 @@ mod tests {
             redact_ip_for_cloud("192.168.1.50".parse().unwrap()),
             "192.168.1.x"
         );
-        assert_eq!(redact_ip_for_cloud("10.0.5.123".parse().unwrap()), "10.0.5.x");
+        assert_eq!(
+            redact_ip_for_cloud("10.0.5.123".parse().unwrap()),
+            "10.0.5.x"
+        );
         assert_eq!(redact_ip_for_cloud("8.8.8.8".parse().unwrap()), "8.8.8.8");
         assert_eq!(
             redact_dns_domain_for_cloud("a1b2c3d4.secret.attacker.net"),
@@ -2548,10 +2766,7 @@ mod tests {
             redact_dns_domain_for_cloud("payload.sub.example.co.uk"),
             "[redacted].example.co.uk"
         );
-        assert_eq!(
-            redact_dns_domain_for_cloud("example.com"),
-            "example.com"
-        );
+        assert_eq!(redact_dns_domain_for_cloud("example.com"), "example.com");
 
         let alert = Alert::from_packet_time(
             1_700_000_000_000_000,

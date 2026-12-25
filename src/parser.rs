@@ -145,14 +145,14 @@ pub fn parse_ethernet_packet(raw: &RawPacket) -> Option<ParsedPacket> {
                 } else {
                     None
                 };
-                let device_hostname = if src_port == 68 && dst_port == 67 && !src_ip.is_unspecified()
-                {
-                    parse_dhcp_hostname(payload)
-                } else if dst_port == 5353 || src_port == 5353 {
-                    parse_mdns_hostname(payload)
-                } else {
-                    None
-                };
+                let device_hostname =
+                    if src_port == 68 && dst_port == 67 && !src_ip.is_unspecified() {
+                        parse_dhcp_hostname(payload)
+                    } else if dst_port == 5353 || src_port == 5353 {
+                        parse_mdns_hostname(payload)
+                    } else {
+                        None
+                    };
                 (
                     src_port,
                     dst_port,

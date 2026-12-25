@@ -44,7 +44,7 @@ pub fn detect_local_ipv4() -> Option<Ipv4Addr> {
 /// Returns `true` when the MAC has the IEEE 802 locally-administered bit set (0x02),
 /// which modern iOS 14+ and Android 10+ devices use for randomized private Wi-Fi addresses.
 pub fn is_locally_administered_mac(mac: &str) -> bool {
-    let Some(first_hex) = mac.split(|c| c == ':' || c == '-').next() else {
+    let Some(first_hex) = mac.split([':', '-']).next() else {
         return false;
     };
     match u8::from_str_radix(first_hex, 16) {
@@ -100,13 +100,14 @@ pub fn shorten_vendor_name(raw: &str) -> String {
         }
     }
 
-    let cleaned = trimmed
-        .split([',', ';'])
-        .next()
-        .unwrap_or(trimmed)
-        .trim();
+    let cleaned = trimmed.split([',', ';']).next().unwrap_or(trimmed).trim();
     if cleaned.len() > 26 {
-        cleaned.chars().take(26).collect::<String>().trim().to_string()
+        cleaned
+            .chars()
+            .take(26)
+            .collect::<String>()
+            .trim()
+            .to_string()
     } else {
         cleaned.to_string()
     }
@@ -259,7 +260,10 @@ fn detect_default_gateway() -> Option<Ipv4Addr> {
     }
     #[cfg(not(windows))]
     {
-        if let Ok(output) = Command::new("ip").args(["route", "show", "default"]).output() {
+        if let Ok(output) = Command::new("ip")
+            .args(["route", "show", "default"])
+            .output()
+        {
             if output.status.success() {
                 if let Some(gw) =
                     parse_unix_default_gateway(&String::from_utf8_lossy(&output.stdout))
@@ -268,7 +272,10 @@ fn detect_default_gateway() -> Option<Ipv4Addr> {
                 }
             }
         }
-        if let Ok(output) = Command::new("route").args(["-n", "get", "default"]).output() {
+        if let Ok(output) = Command::new("route")
+            .args(["-n", "get", "default"])
+            .output()
+        {
             if output.status.success() {
                 return parse_unix_default_gateway(&String::from_utf8_lossy(&output.stdout));
             }
@@ -579,9 +586,8 @@ pub fn infer_device_type_offline(
                 return Some("iot".to_string());
             }
             if [
-                "tp-link", "tplink", "netgear", "d-link", "dlink", "zyxel", "keenetic",
-                "ubiquiti", "mikrotik", "cisco", "aruba", "tenda", "zte", "mercusys",
-                "arcadyan",
+                "tp-link", "tplink", "netgear", "d-link", "dlink", "zyxel", "keenetic", "ubiquiti",
+                "mikrotik", "cisco", "aruba", "tenda", "zte", "mercusys", "arcadyan",
             ]
             .iter()
             .any(|p| v.contains(p))
@@ -601,8 +607,18 @@ pub fn infer_device_type_offline(
                 return Some("phone".to_string());
             }
             if [
-                "intel", "realtek", "broadcom", "qualcomm", "mediatek", "asus", "asustek",
-                "lenovo", "dell", "hewlett", "acer", "microsoft",
+                "intel",
+                "realtek",
+                "broadcom",
+                "qualcomm",
+                "mediatek",
+                "asus",
+                "asustek",
+                "lenovo",
+                "dell",
+                "hewlett",
+                "acer",
+                "microsoft",
             ]
             .iter()
             .any(|p| v.contains(p))
@@ -627,10 +643,7 @@ fn parse_ping_hostname(text: &str, ip_str: &str) -> Option<String> {
     // Turkish Windows: "DESKTOP-XYZ [192.168.1.5] yoklanıyor..."
     let first_line = text.lines().find(|l| l.contains(&format!("[{ip_str}]")))?;
     let before = first_line.split('[').next()?.trim();
-    let candidate = before
-        .split_whitespace()
-        .last()?
-        .trim_end_matches('.');
+    let candidate = before.split_whitespace().last()?.trim_end_matches('.');
     let lower = candidate.to_lowercase();
     if candidate.is_empty()
         || candidate == ip_str
@@ -865,7 +878,10 @@ pub fn scan_live_connections() -> Vec<LiveConnection> {
         }
         if let Ok(netstat) = Command::new("netstat").args(["-anp", "-t"]).output() {
             if netstat.status.success() {
-                return parse_netstat_output(&String::from_utf8_lossy(&netstat.stdout), &HashMap::new());
+                return parse_netstat_output(
+                    &String::from_utf8_lossy(&netstat.stdout),
+                    &HashMap::new(),
+                );
             }
         }
         Vec::new()
@@ -963,11 +979,14 @@ pub fn inspect_live_connections(conns: &[LiveConnection]) -> Vec<Alert> {
         if ports.len() < 15 {
             continue;
         }
-        let sample = conns.iter().find(|c| c.pid == pid && c.remote_ip == remote_str);
+        let sample = conns
+            .iter()
+            .find(|c| c.pid == pid && c.remote_ip == remote_str);
         let Some(c) = sample else {
             continue;
         };
-        let (Ok(src_ip), Ok(dst_ip)) = (c.local_ip.parse::<IpAddr>(), c.remote_ip.parse::<IpAddr>())
+        let (Ok(src_ip), Ok(dst_ip)) =
+            (c.local_ip.parse::<IpAddr>(), c.remote_ip.parse::<IpAddr>())
         else {
             continue;
         };
@@ -1184,9 +1203,27 @@ Interface: 192.168.1.42 --- 0x7
 ";
         let entries = parse_arp_table(sample);
         assert_eq!(entries.len(), 3);
-        assert_eq!(entries[0], (IpAddr::from([192, 168, 1, 1]), "50:C7:BF:11:22:33".to_string()));
-        assert_eq!(entries[1], (IpAddr::from([192, 168, 1, 50]), "A4:5E:60:44:55:66".to_string()));
-        assert_eq!(entries[2], (IpAddr::from([192, 168, 1, 77]), "DC:A6:32:AA:BB:CC".to_string()));
+        assert_eq!(
+            entries[0],
+            (
+                IpAddr::from([192, 168, 1, 1]),
+                "50:C7:BF:11:22:33".to_string()
+            )
+        );
+        assert_eq!(
+            entries[1],
+            (
+                IpAddr::from([192, 168, 1, 50]),
+                "A4:5E:60:44:55:66".to_string()
+            )
+        );
+        assert_eq!(
+            entries[2],
+            (
+                IpAddr::from([192, 168, 1, 77]),
+                "DC:A6:32:AA:BB:CC".to_string()
+            )
+        );
     }
 
     #[test]
@@ -1200,9 +1237,15 @@ Interface: 192.168.1.42 --- 0x7
 
     #[test]
     fn shortens_verbose_vendor_names() {
-        assert_eq!(shorten_vendor_name("Samsung Electronics Co.,Ltd"), "Samsung");
+        assert_eq!(
+            shorten_vendor_name("Samsung Electronics Co.,Ltd"),
+            "Samsung"
+        );
         assert_eq!(shorten_vendor_name("Apple, Inc."), "Apple");
-        assert_eq!(shorten_vendor_name("Xiaomi Communications Co Ltd"), "Xiaomi");
+        assert_eq!(
+            shorten_vendor_name("Xiaomi Communications Co Ltd"),
+            "Xiaomi"
+        );
         assert_eq!(shorten_vendor_name("ZTE Corporation"), "ZTE");
     }
 
@@ -1235,11 +1278,18 @@ Active Connections
     #[test]
     fn parses_turkish_and_english_ping_hostname() {
         assert_eq!(
-            parse_ping_hostname("Pinging DESKTOP-ABC [192.168.1.5] with 32 bytes of data:", "192.168.1.5").as_deref(),
+            parse_ping_hostname(
+                "Pinging DESKTOP-ABC [192.168.1.5] with 32 bytes of data:",
+                "192.168.1.5"
+            )
+            .as_deref(),
             Some("DESKTOP-ABC")
         );
         assert_eq!(
-            parse_ping_hostname("192.168.1.5 yoklanıyor [192.168.1.5] 32 bayt veri:", "192.168.1.5"),
+            parse_ping_hostname(
+                "192.168.1.5 yoklanıyor [192.168.1.5] 32 bayt veri:",
+                "192.168.1.5"
+            ),
             None
         );
         assert_eq!(

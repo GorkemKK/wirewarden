@@ -19,7 +19,9 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, RwLock, Semaphore};
 
-use crate::advisor::{explain_alert_lang, summarize_alerts_lang, AlertAdvice, Lang, SecuritySummary};
+use crate::advisor::{
+    explain_alert_lang, summarize_alerts_lang, AlertAdvice, Lang, SecuritySummary,
+};
 use crate::alert::{Alert, AlertError, AlertSink, Severity};
 use crate::capture::pcap_file::PcapFileReader;
 use crate::capture::PacketSource;
@@ -471,7 +473,8 @@ async fn host_origin_protection(
             .and_then(|v| v.to_str().ok())
         {
             if sfs.trim().eq_ignore_ascii_case("cross-site") {
-                return ApiError::forbidden("Forbidden: cross-site request blocked").into_response();
+                return ApiError::forbidden("Forbidden: cross-site request blocked")
+                    .into_response();
             }
         }
         if let Some(origin) = req
@@ -480,7 +483,8 @@ async fn host_origin_protection(
             .and_then(|v| v.to_str().ok())
         {
             let Some(host_val) = host_header else {
-                return ApiError::forbidden("Forbidden: Origin without Host header").into_response();
+                return ApiError::forbidden("Forbidden: Origin without Host header")
+                    .into_response();
             };
             if !is_valid_origin_for_host(origin, host_val) {
                 tracing::warn!(origin = %origin, host = %host_val, "rejected mismatched Origin header");
@@ -527,13 +531,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/summary", get(summary_handler))
         .route("/api/alerts", get(alerts_handler))
         .route("/api/alerts", delete(clear_alerts_handler))
-        .route("/api/alerts/{id}/investigate", post(investigate_alert_handler))
+        .route(
+            "/api/alerts/{id}/investigate",
+            post(investigate_alert_handler),
+        )
         .route("/api/alerts/{id}/feedback", post(feedback_alert_handler))
         .route(
             "/api/trusted-rules",
             get(list_trusted_rules_handler).delete(clear_trusted_rules_handler),
         )
-        .route("/api/trusted-rules/{id}", delete(delete_trusted_rule_handler))
+        .route(
+            "/api/trusted-rules/{id}",
+            delete(delete_trusted_rule_handler),
+        )
         .route("/api/devices", get(list_devices_handler))
         .route("/api/devices/{ip}", delete(delete_device_handler))
         .route("/api/devices/{ip}/name", post(set_device_name_handler))
@@ -626,10 +636,12 @@ pub async fn serve_with_browser_option(
     }
 
     let addr = format_bind_addr(host, port);
-    let listener = TcpListener::bind(&addr).await.map_err(|source| WebError::Bind {
-        addr: addr.clone(),
-        source,
-    })?;
+    let listener = TcpListener::bind(&addr)
+        .await
+        .map_err(|source| WebError::Bind {
+            addr: addr.clone(),
+            source,
+        })?;
 
     let url = format!("http://{addr}");
     println!("Wirewarden Web Dashboard: {url}");
@@ -726,7 +738,9 @@ pub async fn serve_with_browser_option(
             let store_prune = Arc::clone(&bg_state.store);
             match tokio::task::spawn_blocking(move || {
                 let guard = lock_store(&store_prune)?;
-                guard.prune_old_alerts(MAX_STORED_ALERTS).map_err(|e| e.to_string())
+                guard
+                    .prune_old_alerts(MAX_STORED_ALERTS)
+                    .map_err(|e| e.to_string())
             })
             .await
             {
@@ -973,15 +987,13 @@ fn build_short_copy(
                 .get("bytes_out")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0);
-            let target = service_name
-                .map(str::to_string)
-                .or_else(|| {
-                    alert
-                        .metadata
-                        .get("sni")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_string)
-                });
+            let target = service_name.map(str::to_string).or_else(|| {
+                alert
+                    .metadata
+                    .get("sni")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            });
             let size = format_bytes_short(bytes);
             if is_en {
                 match target {
@@ -990,7 +1002,9 @@ fn build_short_copy(
                 }
             } else {
                 match target {
-                    Some(t) => format!("Büyük yükleme: {device_label}, {t} hedefine {size} gönderdi"),
+                    Some(t) => {
+                        format!("Büyük yükleme: {device_label}, {t} hedefine {size} gönderdi")
+                    }
                     None => format!("Büyük yükleme: {device_label} dışarıya {size} gönderdi"),
                 }
             }
@@ -1016,7 +1030,9 @@ fn build_short_copy(
                     "Suspicious DNS: {device_label} sent {subs} distinct long queries to '{dom}'"
                 )
             } else {
-                format!("Şüpheli DNS: {device_label}, '{dom}' için {subs} farklı uzun sorgu gönderdi")
+                format!(
+                    "Şüpheli DNS: {device_label}, '{dom}' için {subs} farklı uzun sorgu gönderdi"
+                )
             }
         }
         "port_scan" => {
@@ -1062,9 +1078,15 @@ fn build_short_copy(
                 .and_then(|v| v.as_str())
                 .unwrap_or(device_label);
             if is_en {
-                format!("Risky live connection: '{proc_name}' connected to {}:{}", alert.dst_ip, alert.dst_port)
+                format!(
+                    "Risky live connection: '{proc_name}' connected to {}:{}",
+                    alert.dst_ip, alert.dst_port
+                )
             } else {
-                format!("Riskli canlı bağlantı: '{proc_name}', {}:{} adresine bağlandı", alert.dst_ip, alert.dst_port)
+                format!(
+                    "Riskli canlı bağlantı: '{proc_name}', {}:{} adresine bağlandı",
+                    alert.dst_ip, alert.dst_port
+                )
             }
         }
         "custom_rule" => {
@@ -1073,11 +1095,7 @@ fn build_short_copy(
                 .get("rule_name")
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or(if is_en {
-                    "custom rule"
-                } else {
-                    "özel kural"
-                });
+                .unwrap_or(if is_en { "custom rule" } else { "özel kural" });
             let matched_by = alert
                 .metadata
                 .get("matched_by")
@@ -1470,7 +1488,8 @@ fn friendly_auto_name(
 async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesResponse, ApiError> {
     let live = state.live_devices.read().await.clone();
     let last_scan_at = *state.last_scan_at.read().await;
-    let last_scan_iso = last_scan_at.map(|ts| ts.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+    let last_scan_iso =
+        last_scan_at.map(|ts| ts.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
     let store = Arc::clone(&state.store);
     let is_en = lang == Lang::En;
 
@@ -1558,7 +1577,11 @@ async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesR
         );
         let display_name = custom_name
             .clone()
-            .or_else(|| auto_name.as_deref().map(|a| localize_auto_device_name(a, lang)))
+            .or_else(|| {
+                auto_name
+                    .as_deref()
+                    .map(|a| localize_auto_device_name(a, lang))
+            })
             .or_else(|| {
                 info.vendor.as_ref().map(|v| {
                     if is_en {
@@ -1633,10 +1656,8 @@ async fn scan_and_persist_devices_unlocked(
     lang: Lang,
 ) -> Result<DevicesResponse, ApiError> {
     let store_read = Arc::clone(&state.store);
-    let (cached_vendors, trusted_rules): (
-        HashMap<String, String>,
-        HashSet<(String, String, String)>,
-    ) = tokio::task::spawn_blocking(move || {
+    type ScanCache = (HashMap<String, String>, HashSet<(String, String, String)>);
+    let (cached_vendors, trusted_rules): ScanCache = tokio::task::spawn_blocking(move || {
         let mut vendors = HashMap::new();
         let mut trusted = HashSet::new();
         match lock_store(&store_read) {
@@ -1872,7 +1893,7 @@ async fn feedback_alert_handler(
 ) -> Result<Json<FeedbackResponse>, ApiError> {
     let lang = Lang::from_opt(lq.lang.as_deref());
     let is_en = lang == Lang::En;
-    if payload.verdict.trim().to_ascii_lowercase() != "normal" {
+    if !payload.verdict.trim().eq_ignore_ascii_case("normal") {
         return Err(ApiError::bad_request(if is_en {
             "Invalid feedback value (expected: 'normal')."
         } else {
@@ -2023,13 +2044,17 @@ async fn analyze_pcap_handler(
 ) -> Result<Json<AnalyzeResponse>, ApiError> {
     let lang = Lang::from_opt(lq.lang.as_deref());
     let is_en = lang == Lang::En;
-    let _permit = state.pcap_semaphore.clone().try_acquire_owned().map_err(|_| {
-        ApiError::too_many_requests(if is_en {
-            "Too many concurrent PCAP analyses. Please retry shortly."
-        } else {
-            "Çok fazla eşzamanlı PCAP analizi çalışıyor. Lütfen kısa süre sonra tekrar deneyin."
-        })
-    })?;
+    let _permit = state
+        .pcap_semaphore
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| {
+            ApiError::too_many_requests(if is_en {
+                "Too many concurrent PCAP analyses. Please retry shortly."
+            } else {
+                "Çok fazla eşzamanlı PCAP analizi çalışıyor. Lütfen kısa süre sonra tekrar deneyin."
+            })
+        })?;
 
     if body.is_empty() {
         return Err(ApiError::bad_request(if is_en {
@@ -2240,11 +2265,23 @@ mod tests {
 
     #[test]
     fn validates_origin_against_host() {
-        assert!(is_valid_origin_for_host("http://127.0.0.1:8080", "127.0.0.1:8080"));
-        assert!(is_valid_origin_for_host("https://localhost:8080", "localhost:8080"));
+        assert!(is_valid_origin_for_host(
+            "http://127.0.0.1:8080",
+            "127.0.0.1:8080"
+        ));
+        assert!(is_valid_origin_for_host(
+            "https://localhost:8080",
+            "localhost:8080"
+        ));
         assert!(!is_valid_origin_for_host("null", "127.0.0.1:8080"));
-        assert!(!is_valid_origin_for_host("http://evil.com", "127.0.0.1:8080"));
-        assert!(!is_valid_origin_for_host("http://127.0.0.1:9999", "127.0.0.1:8080"));
+        assert!(!is_valid_origin_for_host(
+            "http://evil.com",
+            "127.0.0.1:8080"
+        ));
+        assert!(!is_valid_origin_for_host(
+            "http://127.0.0.1:9999",
+            "127.0.0.1:8080"
+        ));
     }
 
     #[test]
@@ -2344,16 +2381,29 @@ mod tests {
         ];
 
         // Verify derived device_type, is_unknown, and last_seen before deletion
-        let Json(list) = list_devices_handler(State(Arc::clone(&state)), Query(LangQuery::default()))
-            .await
-            .expect("list devices");
+        let Json(list) =
+            list_devices_handler(State(Arc::clone(&state)), Query(LangQuery::default()))
+                .await
+                .expect("list devices");
         assert_eq!(list.devices.len(), 3);
-        let this_pc = list.devices.iter().find(|d| d.ip == "192.168.1.10").unwrap();
+        let this_pc = list
+            .devices
+            .iter()
+            .find(|d| d.ip == "192.168.1.10")
+            .unwrap();
         assert_eq!(this_pc.device_type.as_deref(), Some("this_pc"));
         assert!(!this_pc.is_unknown);
-        let unknown_live = list.devices.iter().find(|d| d.ip == "192.168.1.99").unwrap();
+        let unknown_live = list
+            .devices
+            .iter()
+            .find(|d| d.ip == "192.168.1.99")
+            .unwrap();
         assert!(unknown_live.is_unknown);
-        let saved_ps5 = list.devices.iter().find(|d| d.ip == "192.168.1.77").unwrap();
+        let saved_ps5 = list
+            .devices
+            .iter()
+            .find(|d| d.ip == "192.168.1.77")
+            .unwrap();
         assert!(!saved_ps5.online);
         assert!(!saved_ps5.is_unknown);
         assert_eq!(saved_ps5.device_type.as_deref(), Some("console"));
@@ -2449,7 +2499,9 @@ mod tests {
         let Json(deleted) = delete_trusted_rule_handler(
             State(Arc::clone(&state)),
             AxumPath(target_id),
-            Query(LangQuery { lang: Some("en".to_string()) }),
+            Query(LangQuery {
+                lang: Some("en".to_string()),
+            }),
         )
         .await
         .expect("delete trusted rule by id");
@@ -2459,7 +2511,9 @@ mod tests {
         let missing = delete_trusted_rule_handler(
             State(Arc::clone(&state)),
             AxumPath(target_id),
-            Query(LangQuery { lang: Some("en".to_string()) }),
+            Query(LangQuery {
+                lang: Some("en".to_string()),
+            }),
         )
         .await;
         assert!(missing.is_err());

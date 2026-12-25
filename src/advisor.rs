@@ -76,10 +76,7 @@ pub fn explain_alert_lang(alert: &Alert, lang: Lang) -> AlertAdvice {
         .and_then(|v| v.as_str())
         .map(str::to_string)
         .unwrap_or_else(|| alert.src_ip.to_string());
-    let service = alert
-        .metadata
-        .get("service_name")
-        .and_then(|v| v.as_str());
+    let service = alert.metadata.get("service_name").and_then(|v| v.as_str());
     let src = device.as_str();
     let dst = alert.dst_ip;
     let dst_port = alert.dst_port;
@@ -219,9 +216,7 @@ pub fn explain_alert_lang(alert: &Alert, lang: Lang) -> AlertAdvice {
                     plain_explanation: format!(
                         "{src} cihazı {target_label} hedefine tek yönlü {size_label} gönderdi."
                     ),
-                    recommended_action: format!(
-                        "Bu yüklemeyi siz yaptıysanız 'Evet, normal' olarak işaretleyin; bilginiz dışındaysa inceleyin."
-                    ),
+                    recommended_action: "Bu yüklemeyi siz yaptıysanız 'Evet, normal' olarak işaretleyin; bilginiz dışındaysa inceleyin.".to_string(),
                     risk_category: "Yüksek Veri Çıkışı".to_string(),
                 }
             }
@@ -320,11 +315,7 @@ pub fn explain_alert_lang(alert: &Alert, lang: Lang) -> AlertAdvice {
                 .get("rule_name")
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or(if is_en {
-                    "custom rule"
-                } else {
-                    "özel kural"
-                });
+                .unwrap_or(if is_en { "custom rule" } else { "özel kural" });
             let matched_by = alert
                 .metadata
                 .get("matched_by")
@@ -569,7 +560,12 @@ mod tests {
     use super::*;
     use std::net::{IpAddr, Ipv4Addr};
 
-    fn sample_alert(detector: &str, severity: Severity, src: [u8; 4], metadata: serde_json::Value) -> Alert {
+    fn sample_alert(
+        detector: &str,
+        severity: Severity,
+        src: [u8; 4],
+        metadata: serde_json::Value,
+    ) -> Alert {
         Alert::from_packet_time(
             1_700_000_000_000_000,
             severity,
@@ -636,15 +632,30 @@ mod tests {
         let stored = vec![
             StoredAlert {
                 id: 1,
-                alert: sample_alert("port_scan", Severity::Medium, [192, 168, 1, 50], serde_json::json!({})),
+                alert: sample_alert(
+                    "port_scan",
+                    Severity::Medium,
+                    [192, 168, 1, 50],
+                    serde_json::json!({}),
+                ),
             },
             StoredAlert {
                 id: 2,
-                alert: sample_alert("dns_tunneling", Severity::High, [192, 168, 1, 50], serde_json::json!({})),
+                alert: sample_alert(
+                    "dns_tunneling",
+                    Severity::High,
+                    [192, 168, 1, 50],
+                    serde_json::json!({}),
+                ),
             },
             StoredAlert {
                 id: 3,
-                alert: sample_alert("data_exfiltration", Severity::High, [192, 168, 1, 88], serde_json::json!({})),
+                alert: sample_alert(
+                    "data_exfiltration",
+                    Severity::High,
+                    [192, 168, 1, 88],
+                    serde_json::json!({}),
+                ),
             },
         ];
 
@@ -741,14 +752,18 @@ mod tests {
         assert!(en.friendly_title.contains("block_telnet"));
         assert!(en.plain_explanation.contains("block_telnet"));
         assert!(en.plain_explanation.contains("dst_port:23"));
-        assert!(en.plain_explanation.contains("Legacy plaintext remote admin"));
+        assert!(en
+            .plain_explanation
+            .contains("Legacy plaintext remote admin"));
         assert_eq!(en.risk_category, "Custom Rule");
 
         let tr = explain_alert_lang(&alert, Lang::Tr);
         assert!(tr.friendly_title.contains("block_telnet"));
         assert!(tr.plain_explanation.contains("block_telnet"));
         assert!(tr.plain_explanation.contains("dst_port:23"));
-        assert!(tr.plain_explanation.contains("Legacy plaintext remote admin"));
+        assert!(tr
+            .plain_explanation
+            .contains("Legacy plaintext remote admin"));
         assert_eq!(tr.risk_category, "Özel Kural");
     }
 }

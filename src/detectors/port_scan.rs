@@ -90,6 +90,7 @@ fn evict_expired_map<K: Eq + std::hash::Hash + Ord + Copy, T>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_scan_state<K, T>(
     state: &mut HashMap<K, ScanState<T>>,
     expiry_index: &mut BTreeSet<(u64, K)>,
@@ -215,7 +216,12 @@ impl PortScanDetector {
     }
 
     fn evict_expired(&mut self, now_us: u64) {
-        evict_expired_map(&mut self.state, &mut self.expiry_index, now_us, self.window_us);
+        evict_expired_map(
+            &mut self.state,
+            &mut self.expiry_index,
+            now_us,
+            self.window_us,
+        );
         evict_expired_map(
             &mut self.horizontal_state,
             &mut self.horizontal_expiry_index,
@@ -240,7 +246,9 @@ impl PortScanDetector {
                     syn_scan || fin_or_xmas_scan || null_scan
                 })
                 .unwrap_or(false),
-            Protocol::Udp => !(Self::is_common_udp_server_port(pkt.src_port) && pkt.dst_port >= 1024),
+            Protocol::Udp => {
+                !(Self::is_common_udp_server_port(pkt.src_port) && pkt.dst_port >= 1024)
+            }
             _ => false,
         }
     }
@@ -473,7 +481,14 @@ mod tests {
                 ..Default::default()
             };
             let flow = tracker.update(&pkt);
-            assert_eq!(det3.inspect(&pkt, flow).map(|a| a.severity), if idx == 1 { Some(Severity::Medium) } else { None });
+            assert_eq!(
+                det3.inspect(&pkt, flow).map(|a| a.severity),
+                if idx == 1 {
+                    Some(Severity::Medium)
+                } else {
+                    None
+                }
+            );
         }
         // Add hosts 3, 4, 5 at t=1.5s..1.7s (still in cooldown from t=1.1s).
         for (idx, host) in [3u8, 4, 5].iter().enumerate() {

@@ -133,7 +133,7 @@ impl PcapngInterface {
                 (1u64 << self.ts_shift) - 1
             };
             let frac = raw_ts & mask;
-            let sub_us = ((frac as u128) * 1_000_000u128 >> self.ts_shift) as u64;
+            let sub_us = (((frac as u128) * 1_000_000u128) >> self.ts_shift) as u64;
             secs.saturating_mul(1_000_000).saturating_add(sub_us)
         } else if self.ts_ticks_per_sec == 1_000_000 {
             raw_ts
@@ -345,7 +345,8 @@ impl<R: Read> PcapFileReader<R> {
                 }
             }
 
-            let block_type_le = u32::from_le_bytes([blk_head[0], blk_head[1], blk_head[2], blk_head[3]]);
+            let block_type_le =
+                u32::from_le_bytes([blk_head[0], blk_head[1], blk_head[2], blk_head[3]]);
             if block_type_le == PCAPNG_SHB {
                 // New section: re-detect endianness from byte-order magic inside body.
                 let mut bom_bytes = [0u8; 4];
@@ -377,7 +378,8 @@ impl<R: Read> PcapFileReader<R> {
                         CaptureError::Io(e)
                     }
                 })?;
-                let trail_len = read_u32(&self.scratch[self.scratch.len() - 4..], big_endian) as usize;
+                let trail_len =
+                    read_u32(&self.scratch[self.scratch.len() - 4..], big_endian) as usize;
                 if trail_len != total_len {
                     return Err(CaptureError::Io(io::Error::new(
                         io::ErrorKind::InvalidData,
@@ -622,8 +624,12 @@ mod tests {
         let mut buf = Vec::new();
         {
             let mut writer = PcapFileWriter::new(&mut buf).expect("writer");
-            writer.write_packet(1_700_000_000_123_456, b"hello").unwrap();
-            writer.write_packet(1_700_000_001_000_001, b"world!").unwrap();
+            writer
+                .write_packet(1_700_000_000_123_456, b"hello")
+                .unwrap();
+            writer
+                .write_packet(1_700_000_001_000_001, b"world!")
+                .unwrap();
             writer.flush().unwrap();
         }
 
