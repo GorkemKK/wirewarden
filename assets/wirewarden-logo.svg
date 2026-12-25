@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Wirewarden Logo">
+  <!-- Matte obsidian rounded square aligned with dashboard.html -->
+  <rect x="2" y="2" width="124" height="124" rx="24" fill="#09090b" stroke="#27272a" stroke-width="4"/>
+
+  <!-- Top knob (split-shaded cobalt dome) -->
+  <path d="M64 16.5c-4.4 0-6.6 3.5-6.6 8.2H64V16.5z" fill="#2563eb"/>
+  <path d="M64 16.5c4.4 0 6.6 3.5 6.6 8.2H64V16.5z" fill="#1d4ed8"/>
+  <!-- Small dark zinc collar -->
+  <path d="M53.5 27.6c0-3 4.2-4.7 10.5-4.7s10.5 1.7 10.5 4.7l.8 2.4H52.7l.8-2.4z" fill="#18181b"/>
+
+  <!-- Domed helmet body (left bright cobalt, right split shadow cobalt) -->
+  <path d="M64 26.8c-19 0-30.2 13.4-33.5 34.4-.6 3.9-1.1 8.4-1.5 13.3H64V26.8z" fill="#2563eb"/>
+  <path d="M64 26.8c19 0 30.2 13.4 33.5 34.4.6 3.9 1.1 8.4 1.5 13.3H64V26.8z" fill="#1d4ed8"/>
+
+  <!-- Dark zinc horizontal helmet band -->
+  <path d="M27.6 74.2h72.8l1.6 10.2H26l1.6-10.2z" fill="#18181b"/>
+
+  <!-- Sharp pointed V-visor brim (split cobalt upper strip) -->
+  <path d="M26 84.4h38v19.2c-9.8-5.1-24.2-10.8-42.4-11.8l4.4-7.4z" fill="#2563eb"/>
+  <path d="M102 84.4H64v19.2c9.8-5.1 24.2-10.8 42.4-11.8l-4.4-7.4z" fill="#1d4ed8"/>
+
+  <!-- Crisp zinc-100 rim trim above visor edge -->
+  <path d="M21.6 91.6c17.6 1 32.6 6.7 42.4 11.8 9.8-5.1 24.8-10.8 42.4-11.8l1.5 2.7C90.6 95.3 75.2 101 64 106.8 52.8 101 37.4 95.3 20.1 94.3l1.5-2.7z" fill="#f4f4f5"/>
+
+  <!-- Dark zinc lower V-visor lip -->
+  <path d="M20.1 94.3C37.4 95.3 52.8 101 64 106.8c11.2-5.8 26.6-11.5 43.9-12.5l1.3 2.2c.8 1.3-.1 3-1.6 3.1-17.2.9-32.4 6.1-43.6 12-11.2-5.9-26.4-11.1-43.6-12-1.5-.1-2.4-1.8-1.6-3.1l1.3-2.2z" fill="#18181b"/>
+
+  <!-- Centered zinc-100 shield with true negative-space 'W' -->
+  <path fill="#f4f4f5" fill-rule="evenodd"
+        d="M64 38.2c3.2 2.9 7.8 4.4 13.4 4.6 0 11.4-2.8 20.3-13.4 25.4C53.4 63.1 50.6 54.2 50.6 42.8c5.6-.2 10.2-1.7 13.4-4.6z
+           M54.3 46.8c.2 5.4 1.3 10.4 4.7 13.9l5-4.8 5 4.8c3.4-3.5 4.5-8.5 4.7-13.9l-4 .1c-.3 3.7-1 6.8-2.3 9l-3.4-3.7-3.4 3.7c-1.3-2.2-2-5.3-2.3-9l-4-.1z"/>
+</svg>

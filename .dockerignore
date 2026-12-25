@@ -1,0 +1,16 @@
+/target
+.git
+.github
+.vscode
+deploy
+examples
+*.db
+*.db-wal
+*.db-shm
+*.pcap
+*.pcapng
+*.jsonl
+*.log
+wirewarden.toml
+.DS_Store
+Thumbs.db

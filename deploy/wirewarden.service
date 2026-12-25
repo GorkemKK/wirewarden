@@ -1,0 +1,54 @@
+[Unit]
+Description=Wirewarden Passive Network Intrusion Detection Dashboard
+Documentation=https://github.com/GorkemKK/wirewarden
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wirewarden
+Group=wirewarden
+StateDirectory=wirewarden
+StateDirectoryMode=0700
+ConfigurationDirectory=wirewarden
+WorkingDirectory=/var/lib/wirewarden
+ExecStart=/usr/local/bin/wirewarden serve --host 127.0.0.1 --port 8080 --db /var/lib/wirewarden/wirewarden.db
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+UMask=0077
+
+# Privilege & filesystem hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/wirewarden
+
+# Kernel & process hardening
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectClock=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# For live interface capture (`wirewarden live --interface eth0`), create a
+# drop-in override granting only the minimal capture capabilities:
+#   CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+#   AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target

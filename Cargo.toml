@@ -1,0 +1,31 @@
+[package]
+name = "wirewarden"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.78"
+description = "Lightweight passive Network Intrusion Detection System (NIDS) and flow analyzer written in Rust."
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/GorkemKK/wirewarden"
+keywords = ["nids", "security", "network", "pcap", "ids"]
+categories = ["command-line-utilities", "network-programming"]
+
+[features]
+default = []
+live-capture = ["dep:pcap"]
+
+[dependencies]
+axum = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+etherparse = "0.16"
+pcap = { version = "2", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

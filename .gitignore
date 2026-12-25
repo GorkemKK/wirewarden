@@ -1,0 +1,12 @@
+/target
+*.jsonl
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.pcap
+*.pcapng
+wirewarden.toml
+.vscode/
+.DS_Store
+Thumbs.db

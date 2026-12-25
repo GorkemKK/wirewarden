@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wirewarden — Network Security Dashboard</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect x='2' y='2' width='124' height='124' rx='24' fill='%2309090b' stroke='%2327272a' stroke-width='4'/%3E%3Cpath d='M64 16.5c-4.4 0-6.6 3.5-6.6 8.2H64V16.5z' fill='%232563eb'/%3E%3Cpath d='M64 16.5c4.4 0 6.6 3.5 6.6 8.2H64V16.5z' fill='%231d4ed8'/%3E%3Cpath d='M53.5 27.6c0-3 4.2-4.7 10.5-4.7s10.5 1.7 10.5 4.7l.8 2.4H52.7l.8-2.4z' fill='%2318181b'/%3E%3Cpath d='M64 26.8c-19 0-30.2 13.4-33.5 34.4-.6 3.9-1.1 8.4-1.5 13.3H64V26.8z' fill='%232563eb'/%3E%3Cpath d='M64 26.8c19 0 30.2 13.4 33.5 34.4.6 3.9 1.1 8.4 1.5 13.3H64V26.8z' fill='%231d4ed8'/%3E%3Cpath d='M27.6 74.2h72.8l1.6 10.2H26l1.6-10.2z' fill='%2318181b'/%3E%3Cpath d='M26 84.4h38v19.2c-9.8-5.1-24.2-10.8-42.4-11.8l4.4-7.4z' fill='%232563eb'/%3E%3Cpath d='M102 84.4H64v19.2c9.8-5.1 24.2-10.8 42.4-11.8l-4.4-7.4z' fill='%231d4ed8'/%3E%3Cpath d='M21.6 91.6c17.6 1 32.6 6.7 42.4 11.8 9.8-5.1 24.8-10.8 42.4-11.8l1.5 2.7C90.6 95.3 75.2 101 64 106.8 52.8 101 37.4 95.3 20.1 94.3l1.5-2.7z' fill='%23f4f4f5'/%3E%3Cpath d='M20.1 94.3C37.4 95.3 52.8 101 64 106.8c11.2-5.8 26.6-11.5 43.9-12.5l1.3 2.2c.8 1.3-.1 3-1.6 3.1-17.2.9-32.4 6.1-43.6 12-11.2-5.9-26.4-11.1-43.6-12-1.5-.1-2.4-1.8-1.6-3.1l1.3-2.2z' fill='%2318181b'/%3E%3Cpath fill='%23f4f4f5' fill-rule='evenodd' d='M64 38.2c3.2 2.9 7.8 4.4 13.4 4.6 0 11.4-2.8 20.3-13.4 25.4C53.4 63.1 50.6 54.2 50.6 42.8c5.6-.2 10.2-1.7 13.4-4.6zM54.3 46.8c.2 5.4 1.3 10.4 4.7 13.9l5-4.8 5 4.8c3.4-3.5 4.5-8.5 4.7-13.9l-4 .1c-.3 3.7-1 6.8-2.3 9l-3.4-3.7-3.4 3.7c-1.3-2.2-2-5.3-2.3-9l-4-.1z'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem("ww_theme");
+        var theme = savedTheme === "dark" ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", theme);
+        var savedLang = localStorage.getItem("ww_lang");
+        document.documentElement.setAttribute("lang", savedLang === "tr" ? "tr" : "en");
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="42" height="42">
+            <rect x="1" y="1" width="126" height="126" rx="22" fill="#09090b" stroke="#27272a" stroke-width="2"/>
+            <path d="M64 16.5c-4.4 0-6.6 3.5-6.6 8.2H64V16.5z" fill="#2563eb"/>
+            <path d="M64 16.5c4.4 0 6.6 3.5 6.6 8.2H64V16.5z" fill="#1d4ed8"/>
+            <path d="M53.5 27.6c0-3 4.2-4.7 10.5-4.7s10.5 1.7 10.5 4.7l.8 2.4H52.7l.8-2.4z" fill="#18181b"/>
+            <path d="M64 26.8c-19 0-30.2 13.4-33.5 34.4-.6 3.9-1.1 8.4-1.5 13.3H64V26.8z" fill="#2563eb"/>
+            <path d="M64 26.8c19 0 30.2 13.4 33.5 34.4.6 3.9 1.1 8.4 1.5 13.3H64V26.8z" fill="#1d4ed8"/>
+            <path d="M27.6 74.2h72.8l1.6 10.2H26l1.6-10.2z" fill="#18181b"/>
+            <path d="M26 84.4h38v19.2c-9.8-5.1-24.2-10.8-42.4-11.8l4.4-7.4z" fill="#2563eb"/>
+            <path d="M102 84.4H64v19.2c9.8-5.1 24.2-10.8 42.4-11.8l-4.4-7.4z" fill="#1d4ed8"/>
+            <path d="M21.6 91.6c17.6 1 32.6 6.7 42.4 11.8 9.8-5.1 24.8-10.8 42.4-11.8l1.5 2.7C90.6 95.3 75.2 101 64 106.8 52.8 101 37.4 95.3 20.1 94.3l1.5-2.7z" fill="#f4f4f5"/>
+            <path d="M20.1 94.3C37.4 95.3 52.8 101 64 106.8c11.2-5.8 26.6-11.5 43.9-12.5l1.3 2.2c.8 1.3-.1 3-1.6 3.1-17.2.9-32.4 6.1-43.6 12-11.2-5.9-26.4-11.1-43.6-12-1.5-.1-2.4-1.8-1.6-3.1l1.3-2.2z" fill="#18181b"/>
+            <path fill="#f4f4f5" fill-rule="evenodd" d="M64 38.2c3.2 2.9 7.8 4.4 13.4 4.6 0 11.4-2.8 20.3-13.4 25.4C53.4 63.1 50.6 54.2 50.6 42.8c5.6-.2 10.2-1.7 13.4-4.6zM54.3 46.8c.2 5.4 1.3 10.4 4.7 13.9l5-4.8 5 4.8c3.4-3.5 4.5-8.5 4.7-13.9l-4 .1c-.3 3.7-1 6.8-2.3 9l-3.4-3.7-3.4 3.7c-1.3-2.2-2-5.3-2.3-9l-4-.1z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 id="brandTitle">Wirewarden Network Security Dashboard</h1>
+          <p id="brandSubtitle">Plain-language network analysis &amp; threat detection — local, private, single-binary</p>
+        </div>
+      </div>
+
+      <div class="actions">
+        <span id="autoScanBadge" class="ai-badge active" title="Local network is automatically scanned every 60 seconds">Auto-scan: On (60s)</span>
+        <span id="aiBadge" class="ai-badge" title="Analysis engine">Built-in analysis</span>
+
+        <button id="btnScan" class="btn-primary">Scan Network Now</button>
+        <button id="btnRefresh">Refresh</button>
+        <button id="btnClear" class="btn-danger">Clear</button>
+
+        <span class="utility-divider" aria-hidden="true"></span>
+
+        <div class="utility-group">
+          <div class="seg-toggle" role="group" aria-label="Language selection">
+            <button id="langTr" class="seg-btn" type="button" data-lang="tr" aria-pressed="false">TR</button>
+            <button id="langEn" class="seg-btn active" type="button" data-lang="en" aria-pressed="true">EN</button>
+          </div>
+          <button id="btnTheme" class="icon-btn" type="button" aria-label="Switch to dark theme" title="Switch to dark theme">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div id="banner" class="banner" role="status">
+      <span id="bannerText"></span>
+      <button id="bannerClose" type="button" class="btn-sm btn-xs">Close</button>
+    </div>
+
+    <section class="hero">
+      <div class="card score-card">
+        <div id="scoreGauge" class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" aria-labelledby="scoreHeading">
+          <div class="gauge-inner">
+            <span id="scoreNum" class="gauge-num">100</span>
+            <span class="gauge-sub">/ 100</span>
+          </div>
+        </div>
+        <div class="score-info">
+          <h2 id="scoreHeading">Network Security Score</h2>
+          <div id="statusBadge" class="status-badge status-guvenli">Secure</div>
+          <p id="headline" class="score-headline">Loading...</p>
+        </div>
+      </div>
+
+      <div class="card dropzone-card">
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-labelledby="dropzoneTitle" aria-describedby="dropzoneHint" aria-disabled="false">
+          <strong id="dropzoneTitle">Drop a .pcap / .pcapng File Here or Click to Browse</strong>
+          <span id="dropzoneHint">Captures from Wireshark, tcpdump, or Windows pktmon are analyzed instantly (max 100 MB).</span>
+          <input id="fileInput" type="file" accept=".pcap,.pcapng,.cap">
+        </div>
+      </div>
+    </section>
+
+    <section id="devicesSection" class="card devices-section">
+      <div class="devices-header">
+        <div>
+          <h3 id="devicesTitle" class="card-title card-title-flush">Connected Devices</h3>
+          <div id="devicesMeta" class="devices-meta">Scanning...</div>
+        </div>
+        <button id="btnScanInline" type="button" class="btn-sm">Rescan Now</button>
+      </div>
+      <div class="devices-toolbar">
+        <div class="pills" id="deviceFilterPills" role="group" aria-label="Filter connected devices">
+          <button type="button" class="pill active" data-dev-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="pill" data-dev-filter="online" aria-pressed="false">Online</button>
+          <button type="button" class="pill" data-dev-filter="unknown" aria-pressed="false">Unknown</button>
+        </div>
+        <input id="deviceSearchInput" type="search" placeholder="Search name, IP, MAC, or vendor..." aria-label="Search connected devices">
+      </div>
+      <div id="devicesGrid" class="devices-grid">
+        <p class="empty-mini">Scanning devices on your network...</p>
+      </div>
+    </section>
+
+    <details class="stats-drawer" id="liveAppsDrawer">
+      <summary id="liveAppsSummary">Apps Connected to Internet (Live · No PCAP)</summary>
+      <div id="liveAppsGrid" class="devices-grid">
+        <p class="empty-mini">Scanning live connections...</p>
+      </div>
+    </details>
+
+    <details class="stats-drawer" id="statsDrawer">
+      <summary id="statsSummary">Statistics</summary>
+      <section class="kpis">
+        <div class="kpi">
+          <div id="kpiTotalLabel" class="kpi-label">Total Alerts</div>
+          <div id="kpiTotal" class="kpi-val c-accent">0</div>
+        </div>
+        <div class="kpi">
+          <div id="kpiHighLabel" class="kpi-label">Critical / High Risk</div>
+          <div id="kpiHigh" class="kpi-val c-crit">0</div>
+        </div>
+        <div class="kpi">
+          <div id="kpiMedLabel" class="kpi-label">Medium Severity</div>
+          <div id="kpiMed" class="kpi-val c-warn">0</div>
+        </div>
+        <div class="kpi">
+          <div id="kpiLowLabel" class="kpi-label">Low Severity</div>
+          <div id="kpiLow" class="kpi-val c-safe">0</div>
+        </div>
+      </section>
+
+      <section class="breakdown">
+        <div class="card">
+          <h3 id="detectorChartTitle" class="card-title">Threat Breakdown</h3>
+          <div id="detectorBars" class="bar-list">
+            <p class="empty-mini">No alerts recorded yet.</p>
+          </div>
+        </div>
+        <div class="card">
+          <h3 id="sourceChartTitle" class="card-title">Top Alerting Source Devices</h3>
+          <div id="sourceBars" class="bar-list">
+            <p class="empty-mini">No alerts recorded yet.</p>
+          </div>
+        </div>
+      </section>
+    </details>
+
+    <section id="ipDrawer" class="ip-drawer"></section>
+
+    <section class="filters">
+      <div class="pills" id="severityPills">
+        <button class="pill active" data-sev="" aria-pressed="true">All</button>
+        <button class="pill" data-sev="critical" aria-pressed="false">Critical</button>
+        <button class="pill" data-sev="high" aria-pressed="false">High+</button>
+        <button class="pill" data-sev="medium" aria-pressed="false">Medium+</button>
+        <button class="pill" data-sev="low" aria-pressed="false">Low+</button>
+      </div>
+      <div class="filter-inputs">
+        <select id="detectorSelect" aria-label="Filter by threat type">
+          <option value="">All Threat Types</option>
+          <option value="port_scan">Port Scan</option>
+          <option value="syn_flood">SYN Flood</option>
+          <option value="data_exfiltration">Data Exfiltration</option>
+          <option value="dns_tunneling">DNS Tunneling</option>
+          <option value="live_connection">Live Connection</option>
+        </select>
+        <button id="btnToggleTrusted" class="pill" aria-pressed="false" title="Show or hide alerts previously marked 'Yes, normal'">Show suppressed</button>
+        <input id="searchInput" type="search" placeholder="Search IP address or keyword...">
+      </div>
+    </section>
+
+    <section id="alertsList" class="alerts-list"></section>
+  </div>
+
+  <div id="modalBackdrop" class="modal-backdrop" aria-hidden="true">
+    <div id="modalDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalMessage">
+      <h2 id="modalTitle" class="modal-title"></h2>
+      <p id="modalMessage" class="modal-message"></p>
+      <div id="modalInputWrap" hidden>
+        <input id="modalInput" class="modal-input" type="text" maxlength="120" autocomplete="off">
+        <div class="modal-meta-row">
+          <p id="modalError" class="modal-error" role="alert" hidden></p>
+          <span id="modalCounter" class="modal-counter">0 / 80</span>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="modalCancel" type="button" class="btn-sm"></button>
+        <button id="modalConfirm" type="button" class="btn-sm btn-primary"></button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>
