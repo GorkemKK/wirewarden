@@ -1,6 +1,6 @@
 [package]
 name = "wirewarden"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.78"
 description = "Lightweight passive Network Intrusion Detection System (NIDS) and flow analyzer written in Rust."
