@@ -38,7 +38,7 @@ use crate::intel::{
 use crate::notify::WebhookNotifier;
 use crate::scanner::{
     infer_device_type_offline, inspect_live_connections, scan_live_connections,
-    scan_local_network_with_client, summarize_live_apps, AppTrafficSummary, DiscoveredDevice,
+    scan_local_network_ex, summarize_live_apps, AppTrafficSummary, DiscoveredDevice,
 };
 use crate::storage::{AlertFilter, DeviceInfo, SqliteAlertStore, TrustedRule};
 
@@ -68,6 +68,8 @@ pub enum WebError {
     },
     #[error("live capture error: {0}")]
     LiveCapture(String),
+    #[error("invalid auth token: {0}")]
+    InvalidAuthToken(String),
     #[error("HTTP server error: {0}")]
     Serve(std::io::Error),
 }
@@ -489,6 +491,23 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+/// Validates a user-supplied dashboard auth token.
+/// Trims surrounding whitespace, requires at least 16 characters, and allows only ASCII
+/// alphanumeric characters, `-`, and `_`.
+pub fn validate_auth_token(token: &str) -> Result<String, String> {
+    let trimmed = token.trim();
+    if trimmed.len() < 16 {
+        return Err("must be at least 16 characters long".to_string());
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err("may only contain ASCII letters, digits, '-', and '_'".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
 fn generate_auth_token() -> Result<String, WebError> {
     let mut buf = [0u8; 16];
     getrandom::getrandom(&mut buf)
@@ -800,17 +819,17 @@ pub async fn serve_with_full_options(
         ));
     }
 
-    let store = SqliteAlertStore::open(&db_path)?;
-
     let loopback_only = is_loopback_host_name(host);
     let effective_token = match auth_token
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
     {
-        Some(t) => Some(t),
+        Some(t) => Some(validate_auth_token(&t).map_err(WebError::InvalidAuthToken)?),
         None if !loopback_only => Some(generate_auth_token()?),
         None => None,
     };
+
+    let store = SqliteAlertStore::open(&db_path)?;
     if !loopback_only {
         tracing::warn!(
             host = %host,
@@ -948,7 +967,14 @@ pub async fn serve_with_full_options(
             let Ok(_guard) = bg_state.scan_lock.try_lock() else {
                 continue;
             };
-            if let Err(e) = scan_and_persist_devices_unlocked(&bg_state, Lang::En).await {
+            if let Err(e) = scan_and_persist_devices_unlocked(
+                &bg_state,
+                Lang::En,
+                bg_state.config.active_lan_discovery,
+                bg_state.config.active_lan_discovery,
+            )
+            .await
+            {
                 tracing::warn!(error = %e.message, "background LAN scan failed");
             }
         }
@@ -1836,14 +1862,18 @@ async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesR
 async fn scan_and_persist_devices_lang(
     state: &AppState,
     lang: Lang,
+    nudge_arp: bool,
+    probe_ports: bool,
 ) -> Result<DevicesResponse, ApiError> {
     let _guard = state.scan_lock.lock().await;
-    scan_and_persist_devices_unlocked(state, lang).await
+    scan_and_persist_devices_unlocked(state, lang, nudge_arp, probe_ports).await
 }
 
 async fn scan_and_persist_devices_unlocked(
     state: &AppState,
     lang: Lang,
+    nudge_arp: bool,
+    probe_ports: bool,
 ) -> Result<DevicesResponse, ApiError> {
     let store_read = Arc::clone(&state.store);
     type ScanCache = (HashMap<String, String>, HashSet<(String, String, String)>);
@@ -1883,13 +1913,7 @@ async fn scan_and_persist_devices_unlocked(
     .await
     .unwrap_or_default();
 
-    let discovered = scan_local_network_with_client(
-        &cached_vendors,
-        state.config.ai.enable_internet_lookup,
-        state.config.active_lan_discovery,
-        Some(&state.http_client),
-    )
-    .await;
+    let discovered = scan_local_network_ex(&cached_vendors, nudge_arp, probe_ports).await;
     let store_save = Arc::clone(&state.store);
     let to_save = discovered.clone();
 
@@ -2072,7 +2096,10 @@ async fn scan_now_handler(
     Query(lq): Query<LangQuery>,
 ) -> Result<Json<DevicesResponse>, ApiError> {
     let lang = Lang::from_opt(lq.lang.as_deref());
-    Ok(Json(scan_and_persist_devices_lang(&state, lang).await?))
+    let probe_ports = state.config.active_lan_discovery;
+    Ok(Json(
+        scan_and_persist_devices_lang(&state, lang, true, probe_ports).await?,
+    ))
 }
 
 async fn feedback_alert_handler(
@@ -2721,5 +2748,54 @@ mod tests {
         let mut shm = db_path.as_os_str().to_os_string();
         shm.push("-shm");
         let _ = std::fs::remove_file(shm);
+    }
+
+    #[test]
+    fn validate_auth_token_enforces_length_and_charset() {
+        assert!(validate_auth_token("123").is_err());
+        assert!(validate_auth_token("   ").is_err());
+        assert!(validate_auth_token("123456789012345").is_err()); // 15 chars
+        assert!(validate_auth_token("valid_prefix;injected").is_err());
+        assert!(validate_auth_token("valid prefix with spaces").is_err());
+        assert!(validate_auth_token("valid\"prefix-12345").is_err());
+
+        assert_eq!(
+            validate_auth_token("1234567890123456").as_deref(),
+            Ok("1234567890123456")
+        );
+        assert_eq!(
+            validate_auth_token("  AbCd-EfGh_0123456789  ").as_deref(),
+            Ok("AbCd-EfGh_0123456789")
+        );
+    }
+
+    #[tokio::test]
+    async fn serve_with_full_options_rejects_invalid_auth_token() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let db_path = std::env::temp_dir().join(format!(
+            "wirewarden_invalid_token_test_{}_{}.db",
+            std::process::id(),
+            nanos
+        ));
+        let err = serve_with_full_options(
+            "127.0.0.1",
+            0,
+            db_path.clone(),
+            Config::default(),
+            None,
+            false,
+            false,
+            Some("short;bad".to_string()),
+        )
+        .await
+        .expect_err("expected InvalidAuthToken error");
+        assert!(
+            matches!(err, WebError::InvalidAuthToken(_)),
+            "unexpected error: {err:?}"
+        );
+        assert!(!db_path.exists());
     }
 }

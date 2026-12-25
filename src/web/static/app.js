@@ -27,6 +27,7 @@
         dropzone_title: ".pcap / .pcapng Dosyasını Buraya Sürükleyin veya Seçin",
         dropzone_hint: "Wireshark, tcpdump veya Windows pktmon ile alınan kayıtlar anında analiz edilir (en fazla 100 MB).",
         devices_title: "Ağdaki Bağlı Cihazlar",
+        devices_scan_hint: "Elle tarama, yakındaki cihazları bulmak için yerel ağınıza kısa bir sinyal (/24 ARP uyandırma) gönderir. İş yeri ağlarında izinsiz tarama sayılabilir; uykudaki telefonlar, misafir ağı veya istemci yalıtımlı cihazlar görünmeyebilir.",
         devices_scanning: "Taranıyor...",
         devices_scanning_body: "Ağdaki cihazlar taranıyor...",
         devices_first_scan: "İlk tarama hazırlanıyor...",
@@ -219,6 +220,7 @@
         dropzone_title: "Drop a .pcap / .pcapng File Here or Click to Browse",
         dropzone_hint: "Captures from Wireshark, tcpdump, or Windows pktmon are analyzed instantly (max 100 MB).",
         devices_title: "Connected Devices",
+        devices_scan_hint: "Manual scan sends a brief local-network signal (/24 ARP nudge) to wake nearby devices. On work networks this may be flagged as scanning; sleeping phones, guest Wi-Fi, or AP-isolated devices may not appear.",
         devices_scanning: "Scanning...",
         devices_scanning_body: "Scanning devices on your network...",
         devices_first_scan: "Preparing initial scan...",
@@ -791,6 +793,8 @@
       $("dropzoneTitle").textContent = t("dropzone_title");
       $("dropzoneHint").textContent = t("dropzone_hint");
       $("devicesTitle").textContent = t("devices_title");
+      const scanHint = $("devicesScanHint");
+      if (scanHint) scanHint.textContent = t("devices_scan_hint");
       updateDeviceFilterPills();
       const devSearch = $("deviceSearchInput");
       if (devSearch) {

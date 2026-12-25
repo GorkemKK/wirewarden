@@ -1056,12 +1056,24 @@ pub async fn scan_local_network_with_client(
     active_lan_discovery: bool,
     _shared_client: Option<&reqwest::Client>,
 ) -> Vec<DiscoveredDevice> {
+    scan_local_network_ex(cached_vendors, active_lan_discovery, active_lan_discovery).await
+}
+
+/// Scans the local `/24` LAN with independent control over the UDP port-9 `/24` ARP nudge
+/// (`nudge_arp`) and TCP port fingerprinting (`probe_ports`).
+/// OUI vendor lookups always use the embedded offline table (zero external HTTP calls).
+/// `cached_vendors` should be keyed by normalized uppercase colon-separated MAC address.
+pub async fn scan_local_network_ex(
+    cached_vendors: &HashMap<String, String>,
+    nudge_arp: bool,
+    probe_ports: bool,
+) -> Vec<DiscoveredDevice> {
     let local_ip = detect_local_ipv4();
     let gateway_ip = tokio::task::spawn_blocking(detect_default_gateway)
         .await
         .ok()
         .flatten();
-    if active_lan_discovery {
+    if nudge_arp {
         if let Some(ip) = local_ip {
             nudge_subnet_arp(ip).await;
         }
@@ -1153,7 +1165,7 @@ pub async fn scan_local_network_with_client(
 
             let (probed_type, host) = tokio::join!(
                 async {
-                    if active_lan_discovery {
+                    if probe_ports {
                         probe_device_type(v4).await
                     } else {
                         None

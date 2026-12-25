@@ -1042,6 +1042,16 @@
       margin-top: 2px;
       font-variant-numeric: tabular-nums;
     }
+    .devices-scan-hint {
+      margin: 0 0 12px;
+      padding: 8px 12px;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
     .devices-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));

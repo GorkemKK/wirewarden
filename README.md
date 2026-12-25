@@ -61,6 +61,7 @@ Out of the box, Wirewarden makes zero outbound network requests. There is no tel
 | Built-in analysis and 250-prefix OUI table | Offline | Never sends data out |
 | Public IP geolocation and PTR (`ipwho.is`, `dns.google`) | Off | Only if `enable_internet_lookup = true` |
 | Active UDP/TCP LAN discovery probes | Off | Only if `active_lan_discovery = true` |
+| Manual "Scan Network Now" button | Off in background | Sends empty UDP packets on your /24 subnet to refresh the ARP table; does not probe device ports |
 | Webhooks (Discord, Slack, Telegram, generic JSON) | Off | Only if `webhook_url` is set |
 | Local AI (Ollama) and OpenAI-compatible endpoints | Localhost only | Remote endpoints redact private IP octets, process names, and DNS subdomains |
 
@@ -68,14 +69,14 @@ Out of the box, Wirewarden makes zero outbound network requests. There is no tel
 
 Grab the latest archive from the [Releases page](https://github.com/GorkemKK/wirewarden/releases/latest).
 
-On **Windows**, extract `wirewarden-v0.1.1-x86_64-pc-windows-msvc.zip` and double-click `wirewarden.exe`. It picks a free local port (`127.0.0.1:8080-8095`), creates `wirewarden.db`, and opens the dashboard in your browser automatically. No installer or Npcap needed.
+On **Windows**, extract `wirewarden-v0.1.2-x86_64-pc-windows-msvc.zip` and double-click `wirewarden.exe`. It picks a free local port (`127.0.0.1:8080-8095`), creates `wirewarden.db`, and opens the dashboard in your browser automatically. No installer or Npcap needed.
 
 Note on Windows SmartScreen: because this is an open-source project without a paid code-signing certificate, Windows might show a "Windows protected your PC" warning on the first launch. Click **More info** and then **Run anyway**.
 
 On **Linux**, extract the release tarball (built with `--features live-capture`) and run it directly or install `deploy/wirewarden.service`:
 
 ```bash
-tar -xzf wirewarden-v0.1.1-x86_64-unknown-linux-gnu.tar.gz
+tar -xzf wirewarden-v0.1.2-x86_64-unknown-linux-gnu.tar.gz
 ./wirewarden serve --interface eth0 --db wirewarden.db --port 8080 --config wirewarden.toml
 ```
 
@@ -85,10 +86,12 @@ The Docker image is intended mainly for offline `.pcap`/`.pcapng` analysis. For 
 
 ```bash
 docker build -t wirewarden .
-docker run -d --name wirewarden -p 127.0.0.1:8080:8080 -v wirewarden-data:/data wirewarden
+docker run -d --name wirewarden -p 127.0.0.1:8080:8080 -e WIREWARDEN_AUTH_TOKEN=replace-with-a-random-16-plus-char-token -v wirewarden-data:/data wirewarden
 ```
 
-When binding to a non-loopback address (like `0.0.0.0` in Docker), Wirewarden enforces both `Host` header validation (`localhost`, direct IP literals, and `allowed_hosts`) and mandatory token authentication. If you do not set `WIREWARDEN_AUTH_TOKEN` (or `--auth-token`), a random token is generated on startup and printed to the logs (`docker logs wirewarden`).
+When binding to a non-loopback address (like `0.0.0.0` in Docker), Wirewarden enforces both `Host` header validation (`localhost`, direct IP literals, and `allowed_hosts`) and mandatory token authentication. Setting `WIREWARDEN_AUTH_TOKEN` (or `--auth-token`) keeps the same token across container restarts. Custom tokens must be at least 16 characters and use only `A-Z`, `a-z`, `0-9`, `-`, and `_`; omit the variable to auto-generate a random token printed to the logs (`docker logs wirewarden`).
+
+Do not expose the dashboard directly outside your local network. Because it serves plain HTTP, place it behind an HTTPS reverse proxy such as Caddy, Nginx, or Traefik if remote access is needed.
 
 ### Configuration
 
