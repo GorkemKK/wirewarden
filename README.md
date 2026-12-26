@@ -9,13 +9,16 @@
 
   <br />
 
-  [![CI](https://img.shields.io/github/actions/workflow/status/GorkemKK/wirewarden/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/GorkemKK/wirewarden/actions/workflows/ci.yml)
-  ![Rust](https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white)
-  ![Axum](https://img.shields.io/badge/Axum-20232A?style=for-the-badge&logo=rust&logoColor=white)
-  ![SQLite](https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
-  ![Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
-  ![Linux](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)
-  ![License](https://img.shields.io/badge/MIT-yellow?style=for-the-badge)
+  <p align="center">
+    <a href="https://github.com/GorkemKK/wirewarden/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/GorkemKK/wirewarden/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+    <img alt="Rust" src="https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white">
+    <img alt="Axum" src="https://img.shields.io/badge/Axum-20232A?logo=rust&logoColor=white">
+    <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white">
+    <br>
+    <img alt="Windows" src="https://img.shields.io/badge/Platform-Windows-0078D6?logo=windows&logoColor=white">
+    <img alt="Linux" src="https://img.shields.io/badge/Platform-Linux-FCC624?logo=linux&logoColor=black">
+    <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-brightgreen"></a>
+  </p>
 </div>
 
 ### Why?
