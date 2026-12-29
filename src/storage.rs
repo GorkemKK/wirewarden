@@ -37,6 +37,17 @@ pub struct DeviceInfo {
     pub mac: Option<String>,
     pub vendor: Option<String>,
     pub updated_at: Option<String>,
+    pub first_seen: Option<String>,
+}
+
+/// A persisted device presence timeline event (`device_events` table).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeviceEvent {
+    pub id: i64,
+    pub ip: String,
+    pub mac: Option<String>,
+    pub event_type: String,
+    pub timestamp: String,
 }
 
 impl DeviceInfo {
@@ -183,8 +194,18 @@ impl SqliteAlertStore {
                 auto_name TEXT,
                 mac TEXT,
                 vendor TEXT,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                first_seen TEXT
             );
+            CREATE TABLE IF NOT EXISTS device_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ip TEXT NOT NULL,
+                mac TEXT,
+                event_type TEXT NOT NULL,
+                timestamp TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_device_events_ip_id
+                ON device_events(ip, id DESC);
             CREATE TABLE IF NOT EXISTS trusted_rules (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 src_ip TEXT NOT NULL,
@@ -193,6 +214,25 @@ impl SqliteAlertStore {
                 created_at TEXT NOT NULL,
                 UNIQUE(src_ip, detector, target)
             );",
+        )?;
+        let has_first_seen = {
+            let mut stmt = conn.prepare("PRAGMA table_info(devices)")?;
+            let cols = stmt.query_map([], |row| row.get::<_, String>(1))?;
+            let mut found = false;
+            for col in cols {
+                if col? == "first_seen" {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        };
+        if !has_first_seen {
+            conn.execute("ALTER TABLE devices ADD COLUMN first_seen TEXT", [])?;
+        }
+        conn.execute(
+            "UPDATE devices SET first_seen = updated_at WHERE first_seen IS NULL",
+            [],
         )?;
         let store = Self { conn };
         if let Err(e) = store.clear_demo_devices() {
@@ -331,9 +371,12 @@ impl SqliteAlertStore {
         let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
         let cleaned = name.trim();
         self.conn.execute(
-            "INSERT INTO devices (ip, custom_name, updated_at)
-             VALUES (?1, ?2, ?3)
-             ON CONFLICT(ip) DO UPDATE SET custom_name = excluded.custom_name, updated_at = excluded.updated_at",
+            "INSERT INTO devices (ip, custom_name, updated_at, first_seen)
+             VALUES (?1, ?2, ?3, ?3)
+             ON CONFLICT(ip) DO UPDATE SET
+               custom_name = excluded.custom_name,
+               updated_at = excluded.updated_at,
+               first_seen = COALESCE(devices.first_seen, excluded.first_seen)",
             params![ip, cleaned, now],
         )?;
         Ok(())
@@ -349,33 +392,54 @@ impl SqliteAlertStore {
         mac: Option<&str>,
         vendor: Option<&str>,
     ) -> Result<(), StorageError> {
+        self.upsert_device_auto_with_status(ip, auto_name, mac, vendor)
+            .map(|_| ())
+    }
+
+    /// Like [`Self::upsert_device_auto`], returning `true` if `ip` was newly inserted and `false`
+    /// if it already existed. Preserves `first_seen` on updates and sets it to `now` on insert.
+    pub fn upsert_device_auto_with_status(
+        &self,
+        ip: &str,
+        auto_name: Option<&str>,
+        mac: Option<&str>,
+        vendor: Option<&str>,
+    ) -> Result<bool, StorageError> {
         let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
-        self.conn.execute(
-            "INSERT INTO devices (ip, auto_name, mac, vendor, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(ip) DO UPDATE SET
-               auto_name = CASE
-                 WHEN excluded.mac IS NOT NULL AND devices.mac IS NOT NULL AND UPPER(excluded.mac) != UPPER(devices.mac)
-                   THEN excluded.auto_name
-                 ELSE COALESCE(excluded.auto_name, devices.auto_name)
-               END,
-               vendor = CASE
-                 WHEN excluded.mac IS NOT NULL AND devices.mac IS NOT NULL AND UPPER(excluded.mac) != UPPER(devices.mac)
-                   THEN excluded.vendor
-                 ELSE COALESCE(excluded.vendor, devices.vendor)
-               END,
-               mac = COALESCE(excluded.mac, devices.mac),
-               updated_at = excluded.updated_at",
+        let inserted = self.conn.execute(
+            "INSERT OR IGNORE INTO devices (ip, auto_name, mac, vendor, updated_at, first_seen)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
             params![ip, auto_name, mac, vendor, now],
         )?;
-        Ok(())
+        if inserted > 0 {
+            return Ok(true);
+        }
+        self.conn.execute(
+            "UPDATE devices SET
+               auto_name = CASE
+                 WHEN ?3 IS NOT NULL AND mac IS NOT NULL AND UPPER(?3) != UPPER(mac)
+                   THEN ?2
+                 ELSE COALESCE(?2, auto_name)
+               END,
+               vendor = CASE
+                 WHEN ?3 IS NOT NULL AND mac IS NOT NULL AND UPPER(?3) != UPPER(mac)
+                   THEN ?4
+                 ELSE COALESCE(?4, vendor)
+               END,
+               mac = COALESCE(?3, mac),
+               updated_at = ?5,
+               first_seen = COALESCE(first_seen, ?5)
+             WHERE ip = ?1",
+            params![ip, auto_name, mac, vendor, now],
+        )?;
+        Ok(false)
     }
 
     /// Lists all known devices keyed by IP string.
     pub fn list_devices(&self) -> Result<HashMap<String, DeviceInfo>, StorageError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT ip, custom_name, auto_name, mac, vendor, updated_at FROM devices")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT ip, custom_name, auto_name, mac, vendor, updated_at, first_seen FROM devices",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok(DeviceInfo {
                 ip: row.get(0)?,
@@ -384,6 +448,7 @@ impl SqliteAlertStore {
                 mac: row.get(3)?,
                 vendor: row.get(4)?,
                 updated_at: row.get(5)?,
+                first_seen: row.get(6)?,
             })
         })?;
         let mut out = HashMap::new();
@@ -394,11 +459,112 @@ impl SqliteAlertStore {
         Ok(out)
     }
 
-    /// Deletes a persisted device record by IP address. Returns `true` if a row was deleted.
-    pub fn delete_device(&self, ip: &str) -> Result<bool, StorageError> {
-        let deleted = self
+    /// Returns the total number of known devices in the store.
+    pub fn count_devices(&self) -> Result<usize, StorageError> {
+        let count: i64 = self
             .conn
-            .execute("DELETE FROM devices WHERE ip = ?1", params![ip.trim()])?;
+            .query_row("SELECT COUNT(*) FROM devices", [], |row| row.get(0))?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    }
+
+    /// Counts devices whose `first_seen` timestamp is at or after `since_iso`.
+    pub fn count_new_devices_since(&self, since_iso: &str) -> Result<usize, StorageError> {
+        let bound = match DateTime::parse_from_rfc3339(since_iso) {
+            Ok(dt) => {
+                let utc = dt.with_timezone(&Utc);
+                let rounded = if utc.timestamp_subsec_nanos() > 0 {
+                    utc + chrono::Duration::seconds(1)
+                } else {
+                    utc
+                };
+                rounded.to_rfc3339_opts(SecondsFormat::Secs, true)
+            }
+            Err(_) => since_iso.to_string(),
+        };
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM devices WHERE first_seen IS NOT NULL AND first_seen >= ?1",
+            params![bound],
+            |row| row.get(0),
+        )?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    }
+
+    /// Records a presence timeline event for a device.
+    pub fn record_device_event(
+        &self,
+        ip: &str,
+        mac: Option<&str>,
+        event_type: &str,
+    ) -> Result<(), StorageError> {
+        let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
+        self.conn.execute(
+            "INSERT INTO device_events (ip, mac, event_type, timestamp)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![ip, mac, event_type, now],
+        )?;
+        Ok(())
+    }
+
+    /// Returns up to `limit` most recent presence events for `ip` (newest first).
+    pub fn list_device_events(
+        &self,
+        ip: &str,
+        limit: usize,
+    ) -> Result<Vec<DeviceEvent>, StorageError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        let mut stmt = self.conn.prepare(
+            "SELECT id, ip, mac, event_type, timestamp
+             FROM device_events
+             WHERE ip = ?1
+             ORDER BY id DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![ip, limit_i64], |row| {
+            Ok(DeviceEvent {
+                id: row.get(0)?,
+                ip: row.get(1)?,
+                mac: row.get(2)?,
+                event_type: row.get(3)?,
+                timestamp: row.get(4)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Retains at most `max_rows` most recent device events (ordered by `id DESC`).
+    pub fn prune_old_device_events(&self, max_rows: usize) -> Result<usize, StorageError> {
+        if max_rows == 0 {
+            let deleted = self.conn.execute("DELETE FROM device_events", [])?;
+            return Ok(deleted);
+        }
+        let limit_i64 = i64::try_from(max_rows).unwrap_or(i64::MAX);
+        let deleted = self.conn.execute(
+            "DELETE FROM device_events
+             WHERE id NOT IN (
+                 SELECT id FROM device_events
+                 ORDER BY id DESC
+                 LIMIT ?1
+             )",
+            params![limit_i64],
+        )?;
+        Ok(deleted)
+    }
+
+    /// Deletes a persisted device record and its presence events by IP address.
+    /// Returns `true` if a device row was deleted.
+    pub fn delete_device(&self, ip: &str) -> Result<bool, StorageError> {
+        let ip = ip.trim();
+        let tx = self.conn.unchecked_transaction()?;
+        let deleted = tx.execute("DELETE FROM devices WHERE ip = ?1", params![ip])?;
+        tx.execute("DELETE FROM device_events WHERE ip = ?1", params![ip])?;
+        tx.commit()?;
         Ok(deleted > 0)
     }
 
@@ -627,6 +793,66 @@ impl SqliteAlertStore {
         Ok(results)
     }
 
+    /// Returns up to `limit` most recent alerts with `timestamp >= since_iso`.
+    pub fn query_alerts_since(
+        &self,
+        since_iso: &str,
+        limit: usize,
+    ) -> Result<Vec<StoredAlert>, StorageError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+
+        let bound = DateTime::parse_from_rfc3339(since_iso)
+            .map(|dt| {
+                dt.with_timezone(&Utc)
+                    .to_rfc3339_opts(SecondsFormat::Micros, true)
+            })
+            .unwrap_or_else(|_| since_iso.to_string());
+
+        let mut stmt = self.conn.prepare(
+            "SELECT id, timestamp, severity, detector, title,
+                    description, src_ip, dst_ip, dst_port, metadata
+             FROM alerts
+             WHERE timestamp >= ?1
+             ORDER BY timestamp DESC, id DESC
+             LIMIT ?2",
+        )?;
+
+        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![bound, limit_i64], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, String>(6)?,
+                row.get::<_, String>(7)?,
+                row.get::<_, i64>(8)?,
+                row.get::<_, String>(9)?,
+            ))
+        })?;
+
+        let mut results = Vec::new();
+        for row in rows {
+            match row {
+                Ok(raw) => match Self::decode_row(raw) {
+                    Ok(alert) => results.push(alert),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "skipping corrupt stored alert row");
+                    }
+                },
+                Err(e) => {
+                    tracing::warn!(error = %e, "skipping unreadable alert row");
+                }
+            }
+        }
+
+        Ok(results)
+    }
+
     /// Queries alerts applying severity, detector, text search, and trusted-rule suppression in SQL.
     pub fn query_filtered(&self, filter: &AlertFilter) -> Result<Vec<StoredAlert>, StorageError> {
         if filter.limit == 0 {
@@ -666,6 +892,13 @@ impl SqliteAlertStore {
                                   THEN json_extract(a.metadata, '$.process_name')
                                 END, ''
                               )))
+                            WHEN a.detector = 'new_device' THEN
+                              COALESCE(
+                                CASE WHEN json_valid(a.metadata) AND json_type(a.metadata, '$.src_mac') = 'text'
+                                  THEN UPPER(NULLIF(TRIM(json_extract(a.metadata, '$.src_mac')), ''))
+                                END,
+                                a.src_ip
+                              )
                             WHEN json_valid(a.metadata) AND json_type(a.metadata, '$.base_domain') = 'text' THEN
                               LOWER(json_extract(a.metadata, '$.base_domain'))
                             WHEN json_valid(a.metadata) AND json_type(a.metadata, '$.sni') = 'text' THEN
@@ -1111,6 +1344,92 @@ mod tests {
     }
 
     #[test]
+    fn query_filtered_suppresses_new_device_by_mac_or_ip_and_delete_clears_events() {
+        let store = SqliteAlertStore::open_in_memory().unwrap();
+
+        let ip_mac = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 42));
+        let new_with_mac = Alert {
+            timestamp: Utc::now(),
+            severity: Severity::Medium,
+            detector: "new_device".to_string(),
+            title: "New device with MAC".to_string(),
+            description: "joined".to_string(),
+            src_ip: ip_mac,
+            src_port: None,
+            dst_ip: ip_mac,
+            dst_port: 0,
+            metadata: serde_json::json!({ "src_mac": "aa:bb:cc:dd:ee:42" }),
+        };
+        let ip_nomac = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 43));
+        let new_without_mac = Alert {
+            timestamp: Utc::now(),
+            severity: Severity::Medium,
+            detector: "new_device".to_string(),
+            title: "New device without MAC".to_string(),
+            description: "joined".to_string(),
+            src_ip: ip_nomac,
+            src_port: None,
+            dst_ip: ip_nomac,
+            dst_port: 0,
+            metadata: serde_json::json!({ "src_mac": "   " }),
+        };
+        store.insert(&new_with_mac).unwrap();
+        store.insert(&new_without_mac).unwrap();
+
+        store
+            .add_trusted_rule("192.168.1.42", "new_device", "AA:BB:CC:DD:EE:42")
+            .unwrap();
+        store
+            .add_trusted_rule("192.168.1.43", "new_device", "192.168.1.43")
+            .unwrap();
+
+        let unsuppressed = store
+            .query_filtered(&AlertFilter {
+                limit: 10,
+                detector: Some("new_device".to_string()),
+                include_trusted: false,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(unsuppressed.is_empty());
+
+        let with_trusted = store
+            .query_filtered(&AlertFilter {
+                limit: 10,
+                detector: Some("new_device".to_string()),
+                include_trusted: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(with_trusted.len(), 2);
+
+        store
+            .upsert_device_auto(
+                "192.168.1.42",
+                Some("Guest"),
+                Some("AA:BB:CC:DD:EE:42"),
+                Some("Apple"),
+            )
+            .unwrap();
+        store
+            .record_device_event("192.168.1.42", Some("AA:BB:CC:DD:EE:42"), "first_seen")
+            .unwrap();
+        store
+            .record_device_event("192.168.1.99", None, "first_seen")
+            .unwrap();
+
+        assert!(store.delete_device("192.168.1.42").unwrap());
+        assert!(store
+            .list_device_events("192.168.1.42", 10)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            store.list_device_events("192.168.1.99", 10).unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
     fn prune_old_alerts_keeps_newest_rows() {
         let store = SqliteAlertStore::open_in_memory().unwrap();
         for i in 1..=5u64 {
@@ -1155,5 +1474,189 @@ mod tests {
         let mut shm = db_path.as_os_str().to_os_string();
         shm.push("-shm");
         let _ = fs::remove_file(shm);
+    }
+
+    #[test]
+    fn devices_migration_adds_and_backfills_first_seen() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE devices (
+                ip TEXT PRIMARY KEY,
+                custom_name TEXT,
+                auto_name TEXT,
+                mac TEXT,
+                vendor TEXT,
+                updated_at TEXT NOT NULL
+            );
+            INSERT INTO devices (ip, custom_name, auto_name, mac, vendor, updated_at)
+            VALUES ('192.168.1.5', 'NAS', NULL, '00:11:22:33:44:55', 'Synology', '2026-01-01T00:00:00Z');",
+        )
+        .unwrap();
+
+        let store = SqliteAlertStore::init(conn).unwrap();
+        let devs = store.list_devices().unwrap();
+        let nas = &devs["192.168.1.5"];
+        assert_eq!(nas.first_seen.as_deref(), Some("2026-01-01T00:00:00Z"));
+        assert_eq!(nas.updated_at.as_deref(), Some("2026-01-01T00:00:00Z"));
+    }
+
+    #[test]
+    fn upsert_device_auto_with_status_preserves_first_seen_and_counts() {
+        let store = SqliteAlertStore::open_in_memory().unwrap();
+        assert_eq!(store.count_devices().unwrap(), 0);
+
+        let inserted = store
+            .upsert_device_auto_with_status(
+                "192.168.1.20",
+                Some("Laptop"),
+                Some("AA:BB:CC:00:00:01"),
+                Some("Apple"),
+            )
+            .unwrap();
+        assert!(inserted);
+        assert_eq!(store.count_devices().unwrap(), 1);
+
+        // Pin first_seen to an earlier timestamp to verify updates preserve it.
+        store
+            .conn
+            .execute(
+                "UPDATE devices SET first_seen = '2025-06-01T12:00:00Z' WHERE ip = '192.168.1.20'",
+                [],
+            )
+            .unwrap();
+
+        let inserted_again = store
+            .upsert_device_auto_with_status(
+                "192.168.1.20",
+                Some("Laptop-Renamed"),
+                Some("AA:BB:CC:00:00:01"),
+                Some("Apple"),
+            )
+            .unwrap();
+        assert!(!inserted_again);
+        assert_eq!(
+            store.list_devices().unwrap()["192.168.1.20"]
+                .first_seen
+                .as_deref(),
+            Some("2025-06-01T12:00:00Z")
+        );
+
+        // set_device_name preserves first_seen on update and populates it on new insert.
+        store.set_device_name("192.168.1.20", "My Laptop").unwrap();
+        assert_eq!(
+            store.list_devices().unwrap()["192.168.1.20"]
+                .first_seen
+                .as_deref(),
+            Some("2025-06-01T12:00:00Z")
+        );
+        store.set_device_name("192.168.1.21", "Router").unwrap();
+        assert!(store.list_devices().unwrap()["192.168.1.21"]
+            .first_seen
+            .is_some());
+        assert_eq!(store.count_devices().unwrap(), 2);
+
+        // count_new_devices_since handles RFC3339 boundaries including subsecond precision.
+        assert_eq!(
+            store
+                .count_new_devices_since("2025-06-01T12:00:00Z")
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            store
+                .count_new_devices_since("2025-06-01T12:00:00.500Z")
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store
+                .count_new_devices_since("2099-01-01T00:00:00Z")
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn device_events_record_list_and_prune() {
+        let store = SqliteAlertStore::open_in_memory().unwrap();
+        store
+            .record_device_event("192.168.1.10", Some("AA:BB:CC:11:22:33"), "joined")
+            .unwrap();
+        store
+            .record_device_event("192.168.1.10", Some("AA:BB:CC:11:22:33"), "seen")
+            .unwrap();
+        store
+            .record_device_event("192.168.1.99", None, "joined")
+            .unwrap();
+        store
+            .record_device_event("192.168.1.10", Some("AA:BB:CC:11:22:33"), "left")
+            .unwrap();
+
+        let events = store.list_device_events("192.168.1.10", 10).unwrap();
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0].event_type, "left");
+        assert_eq!(events[1].event_type, "seen");
+        assert_eq!(events[2].event_type, "joined");
+        assert_eq!(events[0].mac.as_deref(), Some("AA:BB:CC:11:22:33"));
+        assert!(store
+            .list_device_events("192.168.1.10", 0)
+            .unwrap()
+            .is_empty());
+
+        let pruned = store.prune_old_device_events(2).unwrap();
+        assert_eq!(pruned, 2);
+        let remaining_10 = store.list_device_events("192.168.1.10", 10).unwrap();
+        let remaining_99 = store.list_device_events("192.168.1.99", 10).unwrap();
+        assert_eq!(remaining_10.len(), 1);
+        assert_eq!(remaining_10[0].event_type, "left");
+        assert_eq!(remaining_99.len(), 1);
+
+        assert_eq!(store.prune_old_device_events(0).unwrap(), 2);
+        assert!(store
+            .list_device_events("192.168.1.10", 10)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn query_alerts_since_filters_by_timestamp_and_normalizes_precision() {
+        let store = SqliteAlertStore::open_in_memory().unwrap();
+        let t1 = 1_700_000_000_000_000u64;
+        let t2 = 1_700_000_000_500_000u64;
+        let t3 = 1_700_000_002_000_000u64;
+        store
+            .insert(&make_alert(t1, Severity::Low, "a1", 80))
+            .unwrap();
+        store
+            .insert(&make_alert(t2, Severity::High, "a2", 443))
+            .unwrap();
+        store
+            .insert(&make_alert(t3, Severity::Critical, "a3", 22))
+            .unwrap();
+
+        let since_t1_secs = DateTime::<Utc>::from_timestamp(1_700_000_000, 0)
+            .unwrap()
+            .to_rfc3339_opts(SecondsFormat::Secs, true);
+        let res = store.query_alerts_since(&since_t1_secs, 10).unwrap();
+        assert_eq!(res.len(), 3);
+        assert_eq!(res[0].alert.title, "a3");
+        assert_eq!(res[1].alert.title, "a2");
+        assert_eq!(res[2].alert.title, "a1");
+
+        let since_t2 = DateTime::<Utc>::from_timestamp(1_700_000_000, 500_000_000)
+            .unwrap()
+            .to_rfc3339_opts(SecondsFormat::Micros, true);
+        let res2 = store.query_alerts_since(&since_t2, 10).unwrap();
+        assert_eq!(res2.len(), 2);
+        assert_eq!(res2[0].alert.title, "a3");
+        assert_eq!(res2[1].alert.title, "a2");
+
+        let limited = store.query_alerts_since(&since_t1_secs, 1).unwrap();
+        assert_eq!(limited.len(), 1);
+        assert_eq!(limited[0].alert.title, "a3");
+        assert!(store
+            .query_alerts_since(&since_t1_secs, 0)
+            .unwrap()
+            .is_empty());
     }
 }

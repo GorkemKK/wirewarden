@@ -1679,6 +1679,99 @@ pub fn build_smart_report_lang(
                 )
             }
         }
+        "new_device" => {
+            let meta_str = |key: &str| {
+                alert
+                    .metadata
+                    .get(key)
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            };
+            let ip_str = alert.src_ip.to_string();
+            let device_label = match meta_str("device_name") {
+                Some(name) if name != ip_str => format!("{name} ({ip_str})"),
+                _ => ip_str,
+            };
+
+            if let Some(mac) = meta_str("src_mac") {
+                evidence.push(if is_en {
+                    format!("Detected MAC address: {mac}.")
+                } else {
+                    format!("Tespit edilen MAC adresi: {mac}.")
+                });
+            }
+            if let Some(vendor) = meta_str("vendor") {
+                if src_profile.vendor.as_deref() != Some(vendor) {
+                    evidence.push(if is_en {
+                        format!("Device manufacturer (vendor): {vendor}.")
+                    } else {
+                        format!("Cihaz üreticisi: {vendor}.")
+                    });
+                }
+            }
+            if let Some(hostname) = meta_str("hostname") {
+                evidence.push(if is_en {
+                    format!("Observed hostname: {hostname}.")
+                } else {
+                    format!("Gözlemlenen ana bilgisayar adı (hostname): {hostname}.")
+                });
+            }
+            if let Some(device_type) = meta_str("device_type") {
+                evidence.push(if is_en {
+                    format!("Detected device type: {device_type}.")
+                } else {
+                    format!("Tespit edilen cihaz türü: {device_type}.")
+                });
+            }
+
+            if is_en {
+                possible_causes.push(
+                    "A new phone, laptop, tablet, guest device, or smart-home (IoT) gadget recently connected to your network.".to_string(),
+                );
+                possible_causes.push(
+                    "An existing phone or laptop may have rotated its randomized (private) Wi-Fi MAC address and received a new IP.".to_string(),
+                );
+
+                recommended_steps.push(format!(
+                    "Check your router/modem DHCP client list to confirm which device owns {}.",
+                    alert.src_ip
+                ));
+                recommended_steps.push(
+                    "If the device belongs to you, rename it or suppress/mark it as 'Yes, normal'."
+                        .to_string(),
+                );
+                recommended_steps.push(
+                    "If you do not recognize it, block the device on your router and change your Wi-Fi password.".to_string(),
+                );
+
+                format!(
+                    "A new device, {device_label}, was seen on your network for the first time. This is worth confirming, though it is not automatically a critical threat."
+                )
+            } else {
+                possible_causes.push(
+                    "Yeni bir telefon, dizüstü bilgisayar, tablet, misafir cihazı veya akıllı ev (IoT) ürünü ağınıza bağlanmış olabilir.".to_string(),
+                );
+                possible_causes.push(
+                    "Mevcut bir telefon veya bilgisayar gizli (rastgele) Wi-Fi MAC adresini yenileyerek yeni bir IP almış olabilir.".to_string(),
+                );
+
+                recommended_steps.push(format!(
+                    "Modem/router DHCP istemci listesini kontrol ederek {} adresinin hangi cihaza ait olduğunu doğrulayın.",
+                    alert.src_ip
+                ));
+                recommended_steps.push(
+                    "Cihaz size aitse adını güncelleyin veya uyarıyı 'Evet, normal' olarak işaretleyip bastırın.".to_string(),
+                );
+                recommended_steps.push(
+                    "Cihazı tanımıyorsanız modem panelinden engelleyin ve Wi-Fi şifrenizi değiştirin.".to_string(),
+                );
+
+                format!(
+                    "Ağınızda {device_label} cihazı ilk kez görüldü. Otomatik olarak kritik bir tehdit değildir ancak size ait olup olmadığını doğrulamanız önerilir."
+                )
+            }
+        }
         _ => {
             if is_en {
                 evidence.push(format!(
@@ -1734,6 +1827,12 @@ pub fn build_smart_report_lang(
             "Henüz emin değilim — bu cihazın normal trafik taban çizgisi henüz oluşmadı."
                 .to_string()
         };
+    }
+
+    // New devices are worth confirming rather than automatically marking critical or safe.
+    if alert.detector == "new_device" && !is_demo {
+        verdict = "supheli";
+        confidence_level = "orta";
     }
 
     // Logic fix 2: clearly mark synthetic demo/test traffic instead of recommending antivirus scans.
@@ -2833,5 +2932,92 @@ mod tests {
         assert!(is_loopback_base_url("http://[::1]:8000/v1"));
         assert!(!is_loopback_base_url("https://api.openai.com/v1"));
         assert!(!is_loopback_base_url("https://api.groq.com/openai/v1"));
+    }
+
+    #[test]
+    fn new_device_report_works_in_en_and_tr() {
+        let alert = Alert::from_packet_time(
+            1_700_000_000_000_000,
+            Severity::Low,
+            "new_device",
+            "New device detected",
+            "First time seeing 192.168.1.77",
+            "192.168.1.77".parse().unwrap(),
+            "192.168.1.1".parse().unwrap(),
+            0,
+            serde_json::json!({
+                "device_name": "LivingRoom-TV",
+                "src_mac": "00:1C:62:11:22:33",
+                "vendor": "LG",
+                "hostname": "livingroom-tv.local",
+                "device_type": "tv"
+            }),
+        );
+
+        let en = build_smart_report_lang(
+            42,
+            &alert,
+            mk_profile("192.168.1.77", "private_lan", None),
+            mk_profile("192.168.1.1", "private_lan", None),
+            false,
+            Lang::En,
+        );
+        assert_eq!(en.verdict, "supheli");
+        assert_eq!(en.confidence_level, "orta");
+        assert!(en.summary.contains("LivingRoom-TV"));
+        assert!(en.evidence.iter().any(|e| e.contains("00:1C:62:11:22:33")));
+        assert!(en.evidence.iter().any(|e| e.contains("LG")));
+        assert!(en
+            .evidence
+            .iter()
+            .any(|e| e.contains("livingroom-tv.local")));
+        assert!(en.evidence.iter().any(|e| e.contains("tv")));
+        assert!(en.possible_causes.iter().any(|c| c.contains("MAC")));
+        assert!(en.recommended_steps.iter().any(|s| s.contains("DHCP")));
+        assert!(en
+            .recommended_steps
+            .iter()
+            .any(|s| s.contains("Wi-Fi password")));
+
+        let tr = build_smart_report_lang(
+            42,
+            &alert,
+            mk_profile("192.168.1.77", "private_lan", None),
+            mk_profile("192.168.1.1", "private_lan", None),
+            false,
+            Lang::Tr,
+        );
+        assert_eq!(tr.verdict, "supheli");
+        assert_eq!(tr.confidence_level, "orta");
+        assert!(tr.summary.contains("LivingRoom-TV"));
+        assert!(tr.evidence.iter().any(|e| e.contains("00:1C:62:11:22:33")));
+        assert!(tr.evidence.iter().any(|e| e.contains("LG")));
+        assert!(tr
+            .evidence
+            .iter()
+            .any(|e| e.contains("livingroom-tv.local")));
+        assert!(tr.evidence.iter().any(|e| e.contains("tv")));
+        assert!(tr.possible_causes.iter().any(|c| c.contains("MAC")));
+        assert!(tr.recommended_steps.iter().any(|s| s.contains("DHCP")));
+        assert!(tr
+            .recommended_steps
+            .iter()
+            .any(|s| s.contains("Wi-Fi şifrenizi")));
+
+        // Verify vendor isn't duplicated when src_profile.vendor matches metadata vendor.
+        let mut src_with_vendor = mk_profile("192.168.1.77", "private_lan", None);
+        src_with_vendor.vendor = Some("LG".to_string());
+        let dedup = build_smart_report_lang(
+            43,
+            &alert,
+            src_with_vendor,
+            mk_profile("192.168.1.1", "private_lan", None),
+            false,
+            Lang::En,
+        );
+        assert_eq!(
+            dedup.evidence.iter().filter(|e| e.contains("LG")).count(),
+            1
+        );
     }
 }

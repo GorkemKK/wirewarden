@@ -362,6 +362,84 @@ pub fn explain_alert_lang(alert: &Alert, lang: Lang) -> AlertAdvice {
                 }
             }
         }
+        "new_device" => {
+            let meta_str = |key: &str| {
+                alert
+                    .metadata
+                    .get(key)
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            };
+            let ip_str = alert.src_ip.to_string();
+            let device_label = match meta_str("device_name") {
+                Some(name) if name != ip_str => format!("{name} ({ip_str})"),
+                _ => ip_str,
+            };
+            let vendor = meta_str("vendor");
+            let src_mac = meta_str("src_mac");
+            let hostname = meta_str("hostname");
+            let device_type = meta_str("device_type");
+
+            let mut details = Vec::new();
+            if is_en {
+                if let Some(v) = vendor {
+                    details.push(format!("vendor: {v}"));
+                }
+                if let Some(m) = src_mac {
+                    details.push(format!("MAC: {m}"));
+                }
+                if let Some(h) = hostname {
+                    details.push(format!("hostname: {h}"));
+                }
+                if let Some(t) = device_type {
+                    details.push(format!("type: {t}"));
+                }
+                let detail_suffix = if details.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", details.join(", "))
+                };
+                AlertAdvice {
+                    friendly_title: "New Device Joined Network".to_string(),
+                    plain_explanation: format!(
+                        "A previously unseen device, {device_label}, joined your local network{detail_suffix}."
+                    ),
+                    recommended_action:
+                        "Confirm whether this device belongs to you using 'Yes, normal', or investigate if unrecognized."
+                            .to_string(),
+                    risk_category: "Device Discovery".to_string(),
+                }
+            } else {
+                if let Some(v) = vendor {
+                    details.push(format!("üretici: {v}"));
+                }
+                if let Some(m) = src_mac {
+                    details.push(format!("MAC: {m}"));
+                }
+                if let Some(h) = hostname {
+                    details.push(format!("ana bilgisayar adı: {h}"));
+                }
+                if let Some(t) = device_type {
+                    details.push(format!("tür: {t}"));
+                }
+                let detail_suffix = if details.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", details.join(", "))
+                };
+                AlertAdvice {
+                    friendly_title: "Ağa Yeni Cihaz Katıldı".to_string(),
+                    plain_explanation: format!(
+                        "Daha önce görülmemiş {device_label} cihazı yerel ağınıza katıldı{detail_suffix}."
+                    ),
+                    recommended_action:
+                        "Bu cihaz size aitse 'Evet, normal' olarak işaretleyin; tanımıyorsanız inceleyin."
+                            .to_string(),
+                    risk_category: "Cihaz Keşfi".to_string(),
+                }
+            }
+        }
         other => {
             if is_en {
                 AlertAdvice {
@@ -765,5 +843,60 @@ mod tests {
             .plain_explanation
             .contains("Legacy plaintext remote admin"));
         assert_eq!(tr.risk_category, "Özel Kural");
+    }
+
+    #[test]
+    fn explains_new_device_in_english_and_turkish() {
+        let alert = sample_alert(
+            "new_device",
+            Severity::Low,
+            [192, 168, 1, 120],
+            serde_json::json!({
+                "device_name": "Guest-iPhone",
+                "vendor": "Apple",
+                "src_mac": "A4:5E:60:11:22:33",
+                "hostname": "guest-iphone.local",
+                "device_type": "phone"
+            }),
+        );
+
+        let en = explain_alert_lang(&alert, Lang::En);
+        assert_eq!(en.friendly_title, "New Device Joined Network");
+        assert_eq!(en.risk_category, "Device Discovery");
+        assert!(en.plain_explanation.contains("Guest-iPhone"));
+        assert!(en.plain_explanation.contains("192.168.1.120"));
+        assert!(en.plain_explanation.contains("Apple"));
+        assert!(en.plain_explanation.contains("A4:5E:60:11:22:33"));
+        assert!(en.plain_explanation.contains("guest-iphone.local"));
+        assert!(en.plain_explanation.contains("phone"));
+        assert_eq!(
+            en.recommended_action,
+            "Confirm whether this device belongs to you using 'Yes, normal', or investigate if unrecognized."
+        );
+
+        let tr = explain_alert_lang(&alert, Lang::Tr);
+        assert_eq!(tr.friendly_title, "Ağa Yeni Cihaz Katıldı");
+        assert_eq!(tr.risk_category, "Cihaz Keşfi");
+        assert!(tr.plain_explanation.contains("Guest-iPhone"));
+        assert!(tr.plain_explanation.contains("192.168.1.120"));
+        assert!(tr.plain_explanation.contains("Apple"));
+        assert!(tr.plain_explanation.contains("A4:5E:60:11:22:33"));
+        assert!(tr.plain_explanation.contains("guest-iphone.local"));
+        assert!(tr.plain_explanation.contains("phone"));
+        assert_eq!(
+            tr.recommended_action,
+            "Bu cihaz size aitse 'Evet, normal' olarak işaretleyin; tanımıyorsanız inceleyin."
+        );
+
+        // Minimal metadata fallback still mentions IP cleanly.
+        let minimal = sample_alert(
+            "new_device",
+            Severity::Medium,
+            [192, 168, 1, 200],
+            serde_json::json!({}),
+        );
+        let min_en = explain_alert_lang(&minimal, Lang::En);
+        assert!(min_en.plain_explanation.contains("192.168.1.200"));
+        assert!(!min_en.plain_explanation.contains("()"));
     }
 }

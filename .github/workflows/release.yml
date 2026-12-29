@@ -56,7 +56,8 @@ jobs:
           cp "target/${{ matrix.target }}/release/wirewarden" "${STAGE}/"
           cp README.md LICENSE "${STAGE}/"
           mkdir -p "${STAGE}/deploy"
-          cp deploy/wirewarden.service "${STAGE}/deploy/"
+          cp deploy/wirewarden.service deploy/install-linux.sh "${STAGE}/deploy/"
+          chmod 0755 "${STAGE}/deploy/install-linux.sh"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
           (cd dist && sha256sum "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")
           rm -rf "${STAGE}"
@@ -68,9 +69,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $pkg = "wirewarden-$env:GITHUB_REF_NAME-${{ matrix.target }}"
           $stage = Join-Path "dist" $pkg
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $stageDeploy = Join-Path $stage "deploy"
+          New-Item -ItemType Directory -Force -Path $stage, $stageDeploy | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/wirewarden.exe" -Destination $stage
           Copy-Item "README.md", "LICENSE" -Destination $stage
+          Copy-Item "deploy/install-windows-startup.ps1" -Destination $stageDeploy
           $zipPath = "dist/$pkg.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
           $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()

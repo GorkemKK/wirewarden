@@ -960,9 +960,16 @@ async fn non_loopback_enforces_host_header_and_auth_token() {
 
     let host_ip = format!("127.0.0.1:{port}");
     // Valid IP Host without token -> 401
-    let (status, _hdrs, _body) =
-        send_http_with_host(port, "GET", "/api/alerts", &host_ip, &[], b"").await;
-    assert_eq!(status, 401);
+    for (method, path) in [
+        ("GET", "/api/alerts"),
+        ("GET", "/api/devices/192.168.1.10/history"),
+        ("GET", "/api/report/weekly"),
+        ("POST", "/api/report/weekly/send"),
+    ] {
+        let (status, _hdrs, _body) =
+            send_http_with_host(port, method, path, &host_ip, &[], b"").await;
+        assert_eq!(status, 401, "expected 401 without token on {method} {path}");
+    }
 
     // Valid IP Host with Bearer token -> 200
     let (status, _hdrs, _body) = send_http_with_host(
@@ -1027,6 +1034,171 @@ async fn non_loopback_enforces_host_header_and_auth_token() {
     )
     .await;
     assert_eq!(status, 200);
+
+    server.abort();
+    cleanup_db(&db_path);
+}
+
+#[tokio::test]
+async fn device_history_weekly_report_and_new_device_alert_endpoints() {
+    use std::net::{IpAddr, Ipv4Addr};
+    use wirewarden::alert::{Alert, Severity};
+
+    let (server, port, db_path) = spawn_test_server();
+
+    // Seed a device with a presence event and a new_device alert directly into SQLite
+    {
+        let store = SqliteAlertStore::open(&db_path).expect("reopen temp db");
+        store
+            .upsert_device_auto_with_status(
+                "192.168.1.42",
+                Some("Guest-Phone"),
+                Some("AA:BB:CC:DD:EE:42"),
+                Some("Apple"),
+            )
+            .expect("upsert device");
+        store
+            .record_device_event("192.168.1.42", Some("AA:BB:CC:DD:EE:42"), "first_seen")
+            .expect("record first_seen event");
+        store
+            .record_device_event("192.168.1.42", Some("AA:BB:CC:DD:EE:42"), "offline")
+            .expect("record offline event");
+
+        let ip = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 42));
+        let alert = Alert {
+            timestamp: chrono::Utc::now(),
+            severity: Severity::Medium,
+            detector: "new_device".to_string(),
+            title: "New device joined: Guest-Phone".to_string(),
+            description: "New device 'Guest-Phone' (192.168.1.42) joined.".to_string(),
+            src_ip: ip,
+            src_port: None,
+            dst_ip: ip,
+            dst_port: 0,
+            metadata: serde_json::json!({
+                "device_name": "Guest-Phone",
+                "vendor": "Apple",
+                "src_mac": "AA:BB:CC:DD:EE:42",
+                "hostname": "Guest-Phone",
+                "device_type": "phone_ios",
+            }),
+        };
+        store.insert(&alert).expect("insert new_device alert");
+    }
+
+    // GET /api/devices/{ip}/history -> 400 on invalid IP
+    let (status, _) = send_http(port, "GET", "/api/devices/not-an-ip/history").await;
+    assert_eq!(status, 400);
+
+    // GET /api/devices/{ip}/history -> 404 on unknown device
+    let (status, _) = send_http(port, "GET", "/api/devices/192.168.1.250/history").await;
+    assert_eq!(status, 404);
+
+    // GET /api/devices/{ip}/history -> 200 with first_seen, last_seen, events
+    let (status, body) = send_http(port, "GET", "/api/devices/192.168.1.42/history").await;
+    assert_eq!(status, 200);
+    let hist: serde_json::Value = serde_json::from_str(&body).expect("valid history JSON");
+    assert_eq!(hist["ip"], "192.168.1.42");
+    assert!(hist["first_seen"].as_str().is_some());
+    assert!(hist["last_seen"].as_str().is_some());
+    let events = hist["events"].as_array().expect("events array");
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["event_type"], "offline");
+    assert_eq!(events[1]["event_type"], "first_seen");
+
+    // GET /api/devices includes first_seen
+    let (status, body) = send_http(port, "GET", "/api/devices").await;
+    assert_eq!(status, 200);
+    let devs: serde_json::Value = serde_json::from_str(&body).expect("valid devices JSON");
+    let dev = devs["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["ip"] == "192.168.1.42")
+        .expect("seeded device in /api/devices");
+    assert!(dev["first_seen"].as_str().is_some());
+
+    // GET /api/report/weekly -> valid WeeklyDigest JSON
+    let (status, body) = send_http(port, "GET", "/api/report/weekly?lang=en").await;
+    assert_eq!(status, 200);
+    let digest: serde_json::Value = serde_json::from_str(&body).expect("valid digest JSON");
+    assert_eq!(digest["period_days"], 7);
+    assert_eq!(digest["total_alerts"], 1);
+    assert_eq!(digest["high_or_critical"], 0);
+    assert_eq!(digest["new_devices"], 1);
+    assert_eq!(digest["total_devices"], 1);
+    assert!(digest["health_score"].is_u64());
+    assert!(digest["top_sources"].is_array());
+    assert!(digest["top_detectors"].is_array());
+    assert!(digest["summary_text"]
+        .as_str()
+        .unwrap()
+        .contains("Last 7 days"));
+
+    // POST /api/report/weekly/send -> 400 when no webhook configured
+    let (status, _) = send_http(port, "POST", "/api/report/weekly/send").await;
+    assert_eq!(status, 400);
+
+    // GET /api/alerts?detector=new_device localized EN and TR
+    let (status, body) = send_http(port, "GET", "/api/alerts?detector=new_device&lang=en").await;
+    assert_eq!(status, 200);
+    let alerts_en: serde_json::Value = serde_json::from_str(&body).expect("valid EN alerts JSON");
+    let arr_en = alerts_en.as_array().unwrap();
+    assert_eq!(arr_en.len(), 1);
+    assert_eq!(arr_en[0]["question_prompt"], "Is this your device?");
+    assert!(arr_en[0]["short_headline"]
+        .as_str()
+        .unwrap()
+        .contains("New device joined"));
+
+    let (status, body) = send_http(port, "GET", "/api/alerts?detector=new_device&lang=tr").await;
+    assert_eq!(status, 200);
+    let alerts_tr: serde_json::Value = serde_json::from_str(&body).expect("valid TR alerts JSON");
+    let arr_tr = alerts_tr.as_array().unwrap();
+    assert_eq!(arr_tr.len(), 1);
+    assert_eq!(arr_tr[0]["question_prompt"], "Bu cihaz sizin mi?");
+    assert!(arr_tr[0]["short_headline"]
+        .as_str()
+        .unwrap()
+        .contains("Ağa yeni cihaz katıldı"));
+
+    // Marking a new_device alert as normal suppresses it in both /api/alerts and /api/summary
+    let new_dev_alert_id = arr_en[0]["id"].as_i64().expect("new_device alert id");
+    let (status, body) = send_http_json(
+        port,
+        "POST",
+        &format!("/api/alerts/{new_dev_alert_id}/feedback"),
+        r#"{"verdict":"normal"}"#,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let fb: serde_json::Value = serde_json::from_str(&body).expect("valid feedback JSON");
+    assert_eq!(fb["target"], "AA:BB:CC:DD:EE:42");
+    assert_eq!(fb["trusted"], true);
+
+    let (status, body) = send_http(port, "GET", "/api/alerts?detector=new_device").await;
+    assert_eq!(status, 200);
+    let suppressed_alerts: serde_json::Value = serde_json::from_str(&body).expect("valid JSON");
+    assert_eq!(suppressed_alerts.as_array().unwrap().len(), 0);
+
+    let (status, body) = send_http(port, "GET", "/api/summary").await;
+    assert_eq!(status, 200);
+    let summary: serde_json::Value = serde_json::from_str(&body).expect("valid summary JSON");
+    assert_eq!(summary["total_alerts"], 0);
+    assert_eq!(summary["suppressed_count"], 1);
+
+    // Weekly report agrees with /api/summary after trusted suppression
+    let (status, body) = send_http(port, "GET", "/api/report/weekly?lang=en").await;
+    assert_eq!(status, 200);
+    let digest_after: serde_json::Value = serde_json::from_str(&body).expect("valid digest JSON");
+    assert_eq!(digest_after["total_alerts"], 0);
+    assert_eq!(digest_after["health_score"], 100);
+
+    // Forgetting a device removes its presence events so history returns 404
+    let (status, _) = send_http(port, "DELETE", "/api/devices/192.168.1.42").await;
+    assert_eq!(status, 200);
+    let (status, _) = send_http(port, "GET", "/api/devices/192.168.1.42/history").await;
+    assert_eq!(status, 404);
 
     server.abort();
     cleanup_db(&db_path);

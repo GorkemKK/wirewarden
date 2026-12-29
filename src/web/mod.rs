@@ -3,8 +3,9 @@ use std::io::Cursor;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, Request, State};
@@ -28,6 +29,7 @@ use crate::capture::PacketSource;
 use crate::config::Config;
 use crate::demo::DemoPacketSource;
 use crate::detectors::build_detectors;
+use crate::discovery::{spawn_passive_listeners, PassiveDeviceHint, PassiveDiscoveryStore};
 use crate::engine::{AllowlistMatcher, Engine, RunStats};
 use crate::flow::FlowTracker;
 use crate::intel::{
@@ -35,17 +37,20 @@ use crate::intel::{
     is_demo_or_test_alert, normalize_mac, profile_ip_lang_with_client, AiStatus,
     InvestigationReport, IpProfile, OllamaProbeCache,
 };
-use crate::notify::WebhookNotifier;
+use crate::notify::{WebhookNotifier, WeeklyDigest};
 use crate::scanner::{
     infer_device_type_offline, inspect_live_connections, scan_live_connections,
     scan_local_network_ex, summarize_live_apps, AppTrafficSummary, DiscoveredDevice,
 };
-use crate::storage::{AlertFilter, DeviceInfo, SqliteAlertStore, TrustedRule};
+use crate::storage::{AlertFilter, DeviceEvent, DeviceInfo, SqliteAlertStore, TrustedRule};
 
 const AUTO_SCAN_INTERVAL_SECS: u64 = 60;
 const MAX_CONCURRENT_PCAP_ANALYSES: usize = 2;
 const MAX_LIVE_ALERTED_KEYS: usize = 2_000;
 const MAX_STORED_ALERTS: usize = 50_000;
+const MAX_STORED_DEVICE_EVENTS: usize = 20_000;
+const WEEKLY_DIGEST_INTERVAL_SECS: u64 = 7 * 24 * 60 * 60;
+const DEFAULT_DEVICE_HISTORY_LIMIT: usize = 100;
 const HTTP_CLIENT_TIMEOUT_SECS: u64 = 12;
 const CSP_HEADER_VALUE: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
@@ -135,6 +140,7 @@ pub struct AppState {
     pub live_total_connections: RwLock<usize>,
     pub live_alerted_keys: RwLock<BoundedKeySet>,
     pub last_scan_at: RwLock<Option<DateTime<Utc>>>,
+    pub passive_discovery: PassiveDiscoveryStore,
 }
 
 fn build_shared_http_client() -> reqwest::Client {
@@ -185,6 +191,7 @@ impl AppState {
             live_total_connections: RwLock::new(0),
             live_alerted_keys: RwLock::new(BoundedKeySet::new(MAX_LIVE_ALERTED_KEYS)),
             last_scan_at: RwLock::new(None),
+            passive_discovery: PassiveDiscoveryStore::new(),
         }
     }
 
@@ -394,6 +401,22 @@ struct DeviceView {
     is_unknown: bool,
     #[serde(default)]
     last_seen: Option<String>,
+    #[serde(default)]
+    first_seen: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct DeviceHistoryResponse {
+    ip: String,
+    first_seen: Option<String>,
+    last_seen: Option<String>,
+    events: Vec<DeviceEvent>,
+}
+
+#[derive(Debug, Serialize)]
+struct WeeklyDigestSendResponse {
+    sent: bool,
+    digest: WeeklyDigest,
 }
 
 #[derive(Debug, Serialize)]
@@ -716,6 +739,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/devices", get(list_devices_handler))
         .route("/api/devices/{ip}", delete(delete_device_handler))
         .route("/api/devices/{ip}/name", post(set_device_name_handler))
+        .route("/api/devices/{ip}/history", get(device_history_handler))
+        .route("/api/report/weekly", get(weekly_report_handler))
+        .route("/api/report/weekly/send", post(weekly_report_send_handler))
         .route("/api/live-connections", get(live_connections_handler))
         .route("/api/scan", post(scan_now_handler))
         .route("/api/ai/status", get(ai_status_handler))
@@ -863,6 +889,12 @@ pub async fn serve_with_full_options(
             .with_auth_token(effective_token),
     );
 
+    let passive_stop_flag = Arc::new(AtomicBool::new(false));
+    let passive_handles = spawn_passive_listeners(
+        state.passive_discovery.clone(),
+        Arc::clone(&passive_stop_flag),
+    );
+
     #[cfg(feature = "live-capture")]
     let live_capture_handle: Option<(
         Arc<std::sync::atomic::AtomicBool>,
@@ -938,32 +970,82 @@ pub async fn serve_with_full_options(
         None
     };
 
-    // Automatically scan the local network and prune old alerts on startup and every 60 seconds.
+    // Automatically scan the local network and prune old alerts/events on startup and every 60 seconds.
     let bg_state = Arc::clone(&state);
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(AUTO_SCAN_INTERVAL_SECS));
+        let mut last_digest_at = Instant::now();
         loop {
             interval.tick().await;
             let store_prune = Arc::clone(&bg_state.store);
             match tokio::task::spawn_blocking(move || {
                 let guard = lock_store(&store_prune)?;
-                guard
+                let pruned_alerts = guard
                     .prune_old_alerts(MAX_STORED_ALERTS)
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| e.to_string())?;
+                let pruned_events = guard
+                    .prune_old_device_events(MAX_STORED_DEVICE_EVENTS)
+                    .map_err(|e| e.to_string())?;
+                Ok::<(usize, usize), String>((pruned_alerts, pruned_events))
             })
             .await
             {
-                Ok(Ok(pruned)) if pruned > 0 => {
-                    tracing::info!(pruned, max_rows = MAX_STORED_ALERTS, "pruned old alerts");
+                Ok(Ok((pruned_alerts, pruned_events))) => {
+                    if pruned_alerts > 0 {
+                        tracing::info!(
+                            pruned = pruned_alerts,
+                            max_rows = MAX_STORED_ALERTS,
+                            "pruned old alerts"
+                        );
+                    }
+                    if pruned_events > 0 {
+                        tracing::info!(
+                            pruned = pruned_events,
+                            max_rows = MAX_STORED_DEVICE_EVENTS,
+                            "pruned old device events"
+                        );
+                    }
                 }
                 Ok(Err(e)) => {
-                    tracing::warn!(error = %e, "failed to prune old alerts");
+                    tracing::warn!(error = %e, "failed to prune old alerts/device events");
                 }
                 Err(e) => {
-                    tracing::warn!(error = %e, "alert prune task failed");
+                    tracing::warn!(error = %e, "alert/event prune task failed");
                 }
-                _ => {}
             }
+
+            if bg_state.config.alerting.weekly_summary
+                && last_digest_at.elapsed() >= Duration::from_secs(WEEKLY_DIGEST_INTERVAL_SECS)
+            {
+                if let Some(ref notifier) = bg_state.webhook {
+                    let store_digest = Arc::clone(&bg_state.store);
+                    let cfg_digest = bg_state.config.clone();
+                    let notifier = Arc::clone(notifier);
+                    match tokio::task::spawn_blocking(move || {
+                        let guard = lock_store(&store_digest)?;
+                        build_weekly_digest(&guard, &cfg_digest, Lang::En)
+                    })
+                    .await
+                    {
+                        Ok(Ok(digest)) => {
+                            if notifier.notify_digest(digest) {
+                                last_digest_at = Instant::now();
+                            } else {
+                                tracing::warn!(
+                                    "weekly digest webhook queue was full or unavailable"
+                                );
+                            }
+                        }
+                        Ok(Err(e)) => {
+                            tracing::warn!(error = %e, "failed to build weekly digest");
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, "weekly digest task failed");
+                        }
+                    }
+                }
+            }
+
             let Ok(_guard) = bg_state.scan_lock.try_lock() else {
                 continue;
             };
@@ -986,6 +1068,11 @@ pub async fn serve_with_full_options(
         .with_graceful_shutdown(shutdown_signal())
         .await
         .map_err(WebError::Serve);
+
+    passive_stop_flag.store(true, Ordering::Relaxed);
+    for handle in passive_handles {
+        let _ = handle.join();
+    }
 
     #[cfg(feature = "live-capture")]
     if let Some((stop_flag, handle)) = live_capture_handle {
@@ -1053,6 +1140,18 @@ fn alert_target_key(alert: &Alert) -> String {
             .trim()
             .to_ascii_lowercase();
         return format!("{}:{}:{proc_name}", alert.dst_ip, alert.dst_port);
+    }
+    if alert.detector == "new_device" {
+        if let Some(mac) = alert
+            .metadata
+            .get("src_mac")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return mac.to_ascii_uppercase();
+        }
+        return alert.src_ip.to_string();
     }
     if let Some(base) = alert.metadata.get("base_domain").and_then(|v| v.as_str()) {
         return base.to_ascii_lowercase();
@@ -1174,6 +1273,7 @@ fn question_prompt_for(detector: &str, lang: Lang) -> &'static str {
             "port_scan" => "Did you run a network scanner tool?",
             "syn_flood" => "Did an expected app start this high connection burst?",
             "live_connection" => "Do you recognize this application and destination?",
+            "new_device" => "Is this your device?",
             "custom_rule" => "Is this traffic matching your custom rule expected?",
             _ => "Did you initiate this activity?",
         };
@@ -1184,6 +1284,7 @@ fn question_prompt_for(detector: &str, lang: Lang) -> &'static str {
         "port_scan" => "Ağ tarama aracı çalıştırdınız mı?",
         "syn_flood" => "Bu yoğun bağlantıyı beklediğiniz bir uygulama mı başlattı?",
         "live_connection" => "Bu uygulamayı ve hedefi tanıyor musunuz?",
+        "new_device" => "Bu cihaz sizin mi?",
         "custom_rule" => "Özel kuralınızla eşleşen bu trafik beklenen bir işlem mi?",
         _ => "Bu hareketi siz mi başlattınız?",
     }
@@ -1305,6 +1406,32 @@ fn build_short_copy(
                 )
             }
         }
+        "new_device" => {
+            let name = alert
+                .metadata
+                .get("device_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(device_label);
+            let vendor = alert
+                .metadata
+                .get("vendor")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if is_en {
+                match vendor {
+                    Some(v) => format!("New device joined: {name} ({v}, {})", alert.src_ip),
+                    None => format!("New device joined: {name} ({})", alert.src_ip),
+                }
+            } else {
+                match vendor {
+                    Some(v) => format!("Ağa yeni cihaz katıldı: {name} ({v}, {})", alert.src_ip),
+                    None => format!("Ağa yeni cihaz katıldı: {name} ({})", alert.src_ip),
+                }
+            }
+        }
         "custom_rule" => {
             let rule_name = alert
                 .metadata
@@ -1339,6 +1466,8 @@ fn build_short_copy(
             "If you don't recognize this device, you should investigate."
         } else if alert.detector == "dns_tunneling" {
             "Investigate if this domain belongs to an unfamiliar service."
+        } else if alert.detector == "new_device" {
+            "Confirm whether you recognize this device on your network."
         } else if alert.detector == "custom_rule" {
             alert
                 .metadata
@@ -1358,6 +1487,8 @@ fn build_short_copy(
         "Bu cihazı tanımıyorsanız incelemeniz gerekir."
     } else if alert.detector == "dns_tunneling" {
         "Bu alan adı bilmediğiniz bir servise aitse inceleyin."
+    } else if alert.detector == "new_device" {
+        "Bu cihazın ağınızda tanıyıp tanımadığınız bir cihaz olduğunu doğrulayın."
     } else if alert.detector == "custom_rule" {
         alert
             .metadata
@@ -1701,8 +1832,46 @@ fn friendly_auto_name(
     }
 }
 
+fn merge_passive_hint(
+    hostname: &mut Option<String>,
+    vendor: &mut Option<String>,
+    device_type: &mut Option<String>,
+    hint: &PassiveDeviceHint,
+) {
+    if hostname.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        if let Some(ref h) = hint.hostname {
+            let trimmed = h.trim();
+            if !trimmed.is_empty() {
+                *hostname = Some(trimmed.to_string());
+            }
+        }
+    }
+    if vendor.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        if let Some(ref v) = hint.vendor_hint {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                *vendor = Some(trimmed.to_string());
+            }
+        }
+    }
+    if device_type
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .is_empty()
+    {
+        if let Some(ref dt) = hint.device_type_hint {
+            let trimmed = dt.trim();
+            if !trimmed.is_empty() {
+                *device_type = Some(trimmed.to_string());
+            }
+        }
+    }
+}
+
 async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesResponse, ApiError> {
     let live = state.live_devices.read().await.clone();
+    let passive_hints = state.passive_discovery.snapshot();
     let last_scan_at = *state.last_scan_at.read().await;
     let last_scan_iso =
         last_scan_at.map(|ts| ts.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
@@ -1725,13 +1894,19 @@ async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesR
             .and_then(|i| i.custom_name.clone())
             .filter(|s| !s.trim().is_empty());
         let mac = d.mac.or_else(|| info.and_then(|i| i.mac.clone()));
-        let vendor = d.vendor.or_else(|| info.and_then(|i| i.vendor.clone()));
-        let auto_name = d
+        let mut vendor = d.vendor.or_else(|| info.and_then(|i| i.vendor.clone()));
+        let mut auto_name = d
             .hostname
             .clone()
             .or_else(|| info.and_then(|i| i.auto_name.clone()))
             .filter(|s| !s.trim().is_empty());
-        let device_type = d.device_type.or_else(|| {
+        let mut device_type = d.device_type;
+        if let Ok(ip_addr) = d.ip.parse::<IpAddr>() {
+            if let Some(hint) = passive_hints.get(&ip_addr) {
+                merge_passive_hint(&mut auto_name, &mut vendor, &mut device_type, hint);
+            }
+        }
+        let device_type = device_type.or_else(|| {
             infer_device_type_offline(
                 vendor.as_deref(),
                 auto_name.as_deref(),
@@ -1760,6 +1935,7 @@ async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesR
         let last_seen = last_scan_iso
             .clone()
             .or_else(|| info.and_then(|i| i.updated_at.clone()));
+        let first_seen = info.and_then(|i| i.first_seen.clone());
 
         merged.insert(
             d.ip.clone(),
@@ -1775,6 +1951,7 @@ async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesR
                 online: d.online,
                 is_unknown,
                 last_seen,
+                first_seen,
             },
         );
     }
@@ -1784,13 +1961,22 @@ async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesR
             continue;
         }
         let custom_name = info.custom_name.clone().filter(|s| !s.trim().is_empty());
-        let auto_name = info.auto_name.clone().filter(|s| !s.trim().is_empty());
-        let device_type = infer_device_type_offline(
-            info.vendor.as_deref(),
-            auto_name.as_deref(),
-            info.mac.as_deref(),
-            "device",
-        );
+        let mut auto_name = info.auto_name.clone().filter(|s| !s.trim().is_empty());
+        let mut vendor = info.vendor;
+        let mut passive_device_type: Option<String> = None;
+        if let Ok(ip_addr) = ip.parse::<IpAddr>() {
+            if let Some(hint) = passive_hints.get(&ip_addr) {
+                merge_passive_hint(&mut auto_name, &mut vendor, &mut passive_device_type, hint);
+            }
+        }
+        let device_type = passive_device_type.or_else(|| {
+            infer_device_type_offline(
+                vendor.as_deref(),
+                auto_name.as_deref(),
+                info.mac.as_deref(),
+                "device",
+            )
+        });
         let display_name = custom_name
             .clone()
             .or_else(|| {
@@ -1799,7 +1985,7 @@ async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesR
                     .map(|a| localize_auto_device_name(a, lang))
             })
             .or_else(|| {
-                info.vendor.as_ref().map(|v| {
+                vendor.as_ref().map(|v| {
                     if is_en {
                         format!("{v} device")
                     } else {
@@ -1826,13 +2012,14 @@ async fn build_devices_response(state: &AppState, lang: Lang) -> Result<DevicesR
                 display_name,
                 custom_name,
                 mac: info.mac,
-                vendor: info.vendor,
+                vendor,
                 role: "device".to_string(),
                 role_label: label.to_string(),
                 device_type,
                 online: false,
                 is_unknown: false,
                 last_seen: info.updated_at,
+                first_seen: info.first_seen,
             },
         );
     }
@@ -1913,35 +2100,160 @@ async fn scan_and_persist_devices_unlocked(
     .await
     .unwrap_or_default();
 
-    let discovered = scan_local_network_ex(&cached_vendors, nudge_arp, probe_ports).await;
+    let mut discovered = scan_local_network_ex(&cached_vendors, nudge_arp, probe_ports).await;
+    let passive_hints = state.passive_discovery.snapshot();
+    for d in &mut discovered {
+        if let Ok(ip_addr) = d.ip.parse::<IpAddr>() {
+            if let Some(hint) = passive_hints.get(&ip_addr) {
+                merge_passive_hint(&mut d.hostname, &mut d.vendor, &mut d.device_type, hint);
+            }
+        }
+    }
+
+    let had_prev_scan = state.last_scan_at.read().await.is_some();
+    let prev_online_macs: HashMap<String, Option<String>> = {
+        let prev = state.live_devices.read().await;
+        prev.iter()
+            .filter(|d| d.online)
+            .map(|d| (d.ip.clone(), d.mac.clone()))
+            .collect()
+    };
+    let curr_online: HashSet<String> = discovered
+        .iter()
+        .filter(|d| d.online)
+        .map(|d| d.ip.clone())
+        .collect();
+
     let store_save = Arc::clone(&state.store);
     let to_save = discovered.clone();
+    let allowlist = AllowlistMatcher::from_config(&state.config.allowlist);
+    let min_severity = state.config.alerting.min_severity;
+    let trusted_for_new = trusted_rules.clone();
 
-    if let Err(e) = tokio::task::spawn_blocking(move || match lock_store(&store_save) {
-        Ok(store) => {
-            for d in to_save {
-                let auto_name = match d.role.as_str() {
-                    "this_pc" => Some("This PC"),
-                    "router" => Some("Router / Modem"),
-                    _ => d.hostname.as_deref(),
-                };
-                if let Err(err) = store.upsert_device_auto(
-                    &d.ip,
-                    auto_name,
-                    d.mac.as_deref(),
-                    d.vendor.as_deref(),
-                ) {
+    let new_device_alerts = match tokio::task::spawn_blocking(move || -> Result<Vec<Alert>, String> {
+        let store = lock_store(&store_save)?;
+        let had_baseline = store.count_devices().map_err(|e| e.to_string())? > 0;
+        let mut alerts = Vec::new();
+
+        for d in &to_save {
+            let auto_name = match d.role.as_str() {
+                "this_pc" => Some("This PC"),
+                "router" => Some("Router / Modem"),
+                _ => d.hostname.as_deref(),
+            };
+            let is_new = match store.upsert_device_auto_with_status(
+                &d.ip,
+                auto_name,
+                d.mac.as_deref(),
+                d.vendor.as_deref(),
+            ) {
+                Ok(is_new) => is_new,
+                Err(err) => {
                     tracing::warn!(ip = %d.ip, error = %err, "failed to persist discovered device");
+                    continue;
+                }
+            };
+
+            if is_new && d.online {
+                if let Err(err) = store.record_device_event(&d.ip, d.mac.as_deref(), "first_seen") {
+                    tracing::warn!(ip = %d.ip, error = %err, "failed to record first_seen event");
+                }
+                if had_baseline && d.role != "this_pc" && d.role != "router" {
+                    if let Ok(src_ip) = d.ip.parse::<IpAddr>() {
+                        let device_name = friendly_auto_name(
+                            &d.role,
+                            d.device_type.as_deref(),
+                            d.vendor.as_deref(),
+                            d.hostname.as_deref(),
+                            &d.ip,
+                            Lang::En,
+                        );
+                        let mut metadata = serde_json::json!({
+                            "device_name": device_name,
+                        });
+                        if let Some(ref v) = d.vendor {
+                            metadata["vendor"] = serde_json::json!(v);
+                        }
+                        if let Some(ref m) = d.mac {
+                            metadata["src_mac"] = serde_json::json!(m);
+                        }
+                        if let Some(ref h) = d.hostname {
+                            metadata["hostname"] = serde_json::json!(h);
+                        }
+                        if let Some(ref dt) = d.device_type {
+                            metadata["device_type"] = serde_json::json!(dt);
+                        }
+                        let alert = Alert {
+                            timestamp: Utc::now(),
+                            severity: Severity::Medium,
+                            detector: "new_device".to_string(),
+                            title: format!("New device joined: {device_name}"),
+                            description: format!(
+                                "New device '{device_name}' ({}) was discovered on the local network.",
+                                d.ip
+                            ),
+                            src_ip,
+                            src_port: None,
+                            dst_ip: src_ip,
+                            dst_port: 0,
+                            metadata,
+                        };
+                        let target = alert_target_key(&alert);
+                        let is_trusted = trusted_for_new.contains(&(
+                            d.ip.clone(),
+                            "new_device".to_string(),
+                            target,
+                        ));
+                        if alert.severity >= min_severity
+                            && !is_trusted
+                            && !allowlist.matches_alert(&alert)
+                        {
+                            if let Err(err) = store.insert(&alert) {
+                                tracing::warn!(ip = %d.ip, error = %err, "failed to persist new_device alert");
+                            } else {
+                                alerts.push(alert);
+                            }
+                        }
+                    }
+                }
+            } else if had_prev_scan && d.online && !prev_online_macs.contains_key(&d.ip) {
+                if let Err(err) = store.record_device_event(&d.ip, d.mac.as_deref(), "online") {
+                    tracing::warn!(ip = %d.ip, error = %err, "failed to record online event");
                 }
             }
         }
-        Err(err) => {
-            tracing::warn!(error = %err, "failed to lock alert store to persist discovered devices");
+
+        if had_prev_scan {
+            for (ip, mac) in &prev_online_macs {
+                if !curr_online.contains(ip) {
+                    if let Err(err) = store.record_device_event(ip, mac.as_deref(), "offline") {
+                        tracing::warn!(ip = %ip, error = %err, "failed to record offline event");
+                    }
+                }
+            }
         }
+
+        Ok(alerts)
     })
     .await
     {
-        tracing::warn!(error = %e, "device persistence task failed");
+        Ok(Ok(alerts)) => alerts,
+        Ok(Err(err)) => {
+            tracing::warn!(error = %err, "failed to lock alert store to persist discovered devices");
+            Vec::new()
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "device persistence task failed");
+            Vec::new()
+        }
+    };
+
+    if state.config.alerting.notify_new_devices {
+        if let Some(ref notifier) = state.webhook {
+            for alert in new_device_alerts {
+                notifier.notify_force(alert);
+            }
+        }
     }
 
     *state.live_devices.write().await = discovered;
@@ -2089,6 +2401,164 @@ async fn delete_device_handler(
         ip: ip_str,
         deleted: true,
     }))
+}
+
+async fn device_history_handler(
+    State(state): State<Arc<AppState>>,
+    AxumPath(ip_raw): AxumPath<String>,
+    Query(lq): Query<LangQuery>,
+) -> Result<Json<DeviceHistoryResponse>, ApiError> {
+    let lang = Lang::from_opt(lq.lang.as_deref());
+    let is_en = lang == Lang::En;
+    let ip = IpAddr::from_str(ip_raw.trim()).map_err(|_| {
+        if is_en {
+            ApiError::bad_request(format!("Invalid IP address: '{ip_raw}'"))
+        } else {
+            ApiError::bad_request(format!("Geçersiz IP adresi: '{ip_raw}'"))
+        }
+    })?;
+    let ip_str = ip.to_string();
+    let ip_lookup = ip_str.clone();
+    let store = Arc::clone(&state.store);
+    let result =
+        tokio::task::spawn_blocking(move || -> Result<Option<DeviceHistoryResponse>, String> {
+            let guard = lock_store(&store)?;
+            let devices = guard.list_devices().map_err(|e| e.to_string())?;
+            let dev = devices.get(&ip_lookup);
+            let events = guard
+                .list_device_events(&ip_lookup, DEFAULT_DEVICE_HISTORY_LIMIT)
+                .map_err(|e| e.to_string())?;
+            if dev.is_none() && events.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(DeviceHistoryResponse {
+                ip: ip_lookup,
+                first_seen: dev.and_then(|d| d.first_seen.clone()),
+                last_seen: dev.and_then(|d| d.updated_at.clone()),
+                events,
+            }))
+        })
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| {
+            if is_en {
+                ApiError::not_found(format!("Device not found: {ip_str}"))
+            } else {
+                ApiError::not_found(format!("Cihaz bulunamadı: {ip_str}"))
+            }
+        })?;
+
+    Ok(Json(result))
+}
+
+/// Aggregates the last 7 days of alerts and device activity into a localized [`WeeklyDigest`].
+pub fn build_weekly_digest(
+    store: &SqliteAlertStore,
+    _config: &Config,
+    lang: Lang,
+) -> Result<WeeklyDigest, String> {
+    const PERIOD_DAYS: u32 = 7;
+    let since_iso = (Utc::now() - chrono::Duration::days(i64::from(PERIOD_DAYS)))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let trusted = store.list_trusted_rules().map_err(|e| e.to_string())?;
+    let all_alerts = store
+        .query_alerts_since(&since_iso, MAX_SUMMARY_ALERTS)
+        .map_err(|e| e.to_string())?;
+    let alerts: Vec<_> = all_alerts
+        .into_iter()
+        .filter(|s| {
+            let target = alert_target_key(&s.alert);
+            !trusted.contains(&(s.alert.src_ip.to_string(), s.alert.detector.clone(), target))
+        })
+        .collect();
+    let new_devices = store
+        .count_new_devices_since(&since_iso)
+        .map_err(|e| e.to_string())?;
+    let total_devices = store.count_devices().map_err(|e| e.to_string())?;
+    let summary = summarize_alerts_lang(&alerts, lang);
+    let high_or_critical = summary.by_severity.high + summary.by_severity.critical;
+    let top_sources: Vec<(String, usize)> = summary
+        .top_sources
+        .iter()
+        .take(5)
+        .map(|s| (s.ip.clone(), s.count))
+        .collect();
+    let mut top_detectors: Vec<(String, usize)> = summary
+        .by_detector
+        .iter()
+        .map(|(k, v)| (k.clone(), *v))
+        .collect();
+    top_detectors.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    top_detectors.truncate(5);
+
+    let summary_text = if lang == Lang::En {
+        format!(
+            "Last {PERIOD_DAYS} days: {} alerts ({high_or_critical} high/critical), {new_devices} new devices ({total_devices} total). Health score: {}/100 ({}).",
+            summary.total_alerts, summary.health_score, summary.status_label
+        )
+    } else {
+        format!(
+            "Son {PERIOD_DAYS} gün: {} uyarı ({high_or_critical} yüksek/kritik), {new_devices} yeni cihaz (toplam {total_devices}). Sağlık puanı: {}/100 ({}).",
+            summary.total_alerts, summary.health_score, summary.status_label
+        )
+    };
+
+    Ok(WeeklyDigest {
+        period_days: PERIOD_DAYS,
+        total_alerts: summary.total_alerts,
+        high_or_critical,
+        new_devices,
+        total_devices,
+        health_score: summary.health_score,
+        top_sources,
+        top_detectors,
+        summary_text,
+    })
+}
+
+async fn weekly_report_handler(
+    State(state): State<Arc<AppState>>,
+    Query(lq): Query<LangQuery>,
+) -> Result<Json<WeeklyDigest>, ApiError> {
+    let lang = Lang::from_opt(lq.lang.as_deref());
+    let store = Arc::clone(&state.store);
+    let cfg = state.config.clone();
+    let digest = tokio::task::spawn_blocking(move || -> Result<WeeklyDigest, String> {
+        let guard = lock_store(&store)?;
+        build_weekly_digest(&guard, &cfg, lang)
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))?
+    .map_err(ApiError::internal)?;
+
+    Ok(Json(digest))
+}
+
+async fn weekly_report_send_handler(
+    State(state): State<Arc<AppState>>,
+    Query(lq): Query<LangQuery>,
+) -> Result<Json<WeeklyDigestSendResponse>, ApiError> {
+    let lang = Lang::from_opt(lq.lang.as_deref());
+    let is_en = lang == Lang::En;
+    let Some(ref notifier) = state.webhook else {
+        return Err(ApiError::bad_request(if is_en {
+            "No webhook is configured. Set alerting.webhook_url in wirewarden.toml first."
+        } else {
+            "Tanımlı bir webhook yok. Önce wirewarden.toml içinde alerting.webhook_url ayarlayın."
+        }));
+    };
+    let store = Arc::clone(&state.store);
+    let cfg = state.config.clone();
+    let digest = tokio::task::spawn_blocking(move || -> Result<WeeklyDigest, String> {
+        let guard = lock_store(&store)?;
+        build_weekly_digest(&guard, &cfg, lang)
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))?
+    .map_err(ApiError::internal)?;
+    let sent = notifier.notify_digest(digest.clone());
+    Ok(Json(WeeklyDigestSendResponse { sent, digest }))
 }
 
 async fn scan_now_handler(

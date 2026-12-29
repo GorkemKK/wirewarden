@@ -50,6 +50,7 @@
 
         <button id="btnScan" class="btn-primary">Scan Network Now</button>
         <button id="btnRefresh">Refresh</button>
+        <button id="btnDesktopNotify" class="btn-sm btn-notify" type="button" aria-pressed="false" title="Receive browser notifications for high, critical, and new device alerts">Desktop Alerts</button>
         <button id="btnClear" class="btn-danger">Clear</button>
 
         <span class="utility-divider" aria-hidden="true"></span>
@@ -185,6 +186,7 @@
           <option value="data_exfiltration">Data Exfiltration</option>
           <option value="dns_tunneling">DNS Tunneling</option>
           <option value="live_connection">Live Connection</option>
+          <option value="new_device">New Device</option>
         </select>
         <button id="btnToggleTrusted" class="pill" aria-pressed="false" title="Show or hide alerts previously marked 'Yes, normal'">Show suppressed</button>
         <input id="searchInput" type="search" placeholder="Search IP address or keyword...">
@@ -198,6 +200,7 @@
     <div id="modalDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalMessage">
       <h2 id="modalTitle" class="modal-title"></h2>
       <p id="modalMessage" class="modal-message"></p>
+      <div id="modalBody" class="modal-body" tabindex="0" hidden></div>
       <div id="modalInputWrap" hidden>
         <input id="modalInput" class="modal-input" type="text" maxlength="120" autocomplete="off">
         <div class="modal-meta-row">

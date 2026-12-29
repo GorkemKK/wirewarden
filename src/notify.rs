@@ -188,7 +188,20 @@ impl WebhookFilter {
     }
 
     pub fn should_send(&mut self, alert: &Alert, now: Instant) -> bool {
-        if alert.severity < self.min_severity {
+        self.should_send_with_options(alert, now, false)
+    }
+
+    pub fn should_send_ignoring_severity(&mut self, alert: &Alert, now: Instant) -> bool {
+        self.should_send_with_options(alert, now, true)
+    }
+
+    fn should_send_with_options(
+        &mut self,
+        alert: &Alert,
+        now: Instant,
+        ignore_min_severity: bool,
+    ) -> bool {
+        if !ignore_min_severity && alert.severity < self.min_severity {
             return false;
         }
         let key = (alert.detector.clone(), alert.src_ip, alert.dst_ip);
@@ -216,17 +229,120 @@ impl WebhookFilter {
     }
 }
 
+/// Aggregated weekly security digest payload for outbound webhook delivery.
+#[derive(Debug, Clone, Serialize)]
+pub struct WeeklyDigest {
+    pub period_days: u32,
+    pub total_alerts: usize,
+    pub high_or_critical: usize,
+    pub new_devices: usize,
+    pub total_devices: usize,
+    pub health_score: u8,
+    pub top_sources: Vec<(String, usize)>,
+    pub top_detectors: Vec<(String, usize)>,
+    pub summary_text: String,
+}
+
+enum WebhookJob {
+    Alert(Alert),
+    AlertForce(Alert),
+    Digest(WeeklyDigest),
+}
+
+fn health_discord_color(health_score: u8) -> u32 {
+    if health_score >= 80 {
+        0x22C55E
+    } else if health_score >= 50 {
+        0xF59E0B
+    } else {
+        0xEF4444
+    }
+}
+
+fn format_top_list(items: &[(String, usize)]) -> String {
+    if items.is_empty() {
+        return "None".to_string();
+    }
+    items
+        .iter()
+        .map(|(label, count)| format!("{label} ({count})"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Formats a weekly security digest into the JSON payload expected by the configured webhook target.
+pub fn format_weekly_digest_payload(digest: &WeeklyDigest, config: &WebhookConfig) -> Value {
+    let top_sources = format_top_list(&digest.top_sources);
+    let top_detectors = format_top_list(&digest.top_detectors);
+    match config.format {
+        WebhookFormat::Generic => json!({
+            "type": "weekly_digest",
+            "summary": digest.summary_text,
+            "digest": digest,
+        }),
+        WebhookFormat::Discord => json!({
+            "embeds": [{
+                "title": format!("WireWarden Weekly Summary ({}d)", digest.period_days),
+                "description": digest.summary_text,
+                "color": health_discord_color(digest.health_score),
+                "fields": [
+                    { "name": "Health Score", "value": format!("{}/100", digest.health_score), "inline": true },
+                    { "name": "Total Alerts", "value": digest.total_alerts.to_string(), "inline": true },
+                    { "name": "High / Critical", "value": digest.high_or_critical.to_string(), "inline": true },
+                    { "name": "New Devices", "value": digest.new_devices.to_string(), "inline": true },
+                    { "name": "Total Devices", "value": digest.total_devices.to_string(), "inline": true },
+                    { "name": "Top Sources", "value": top_sources, "inline": false },
+                    { "name": "Top Detectors", "value": top_detectors, "inline": false }
+                ],
+                "footer": { "text": "WireWarden" }
+            }]
+        }),
+        WebhookFormat::Slack => json!({
+            "text": format!(
+                "*WireWarden Weekly Summary ({}d)*\n{}\nHealth Score: *{}/100* | Alerts: {} (High/Critical: {}) | Devices: {} ({} new)\nTop Sources: {}\nTop Detectors: {}",
+                digest.period_days,
+                digest.summary_text,
+                digest.health_score,
+                digest.total_alerts,
+                digest.high_or_critical,
+                digest.total_devices,
+                digest.new_devices,
+                top_sources,
+                top_detectors
+            )
+        }),
+        WebhookFormat::Telegram => {
+            let chat_id = config.telegram_chat_id.as_deref().unwrap_or("");
+            json!({
+                "chat_id": chat_id,
+                "text": format!(
+                    "WireWarden Weekly Summary ({}d)\n{}\nHealth Score: {}/100 | Alerts: {} (High/Critical: {}) | Devices: {} ({} new)\nTop Sources: {}\nTop Detectors: {}",
+                    digest.period_days,
+                    digest.summary_text,
+                    digest.health_score,
+                    digest.total_alerts,
+                    digest.high_or_critical,
+                    digest.total_devices,
+                    digest.new_devices,
+                    top_sources,
+                    top_detectors
+                )
+            })
+        }
+    }
+}
+
 /// Non-blocking outbound webhook dispatcher backed by a bounded channel and a dedicated
 /// background sender thread (safe to use from both sync CLI and async Tokio contexts).
 pub struct WebhookNotifier {
-    tx: SyncSender<Alert>,
+    tx: SyncSender<WebhookJob>,
 }
 
 impl WebhookNotifier {
     /// Creates and starts a background webhook notifier with the given configuration.
     pub fn new(config: WebhookConfig) -> Result<Self, String> {
         let capacity = config.queue_capacity.max(1);
-        let (tx, rx) = mpsc::sync_channel::<Alert>(capacity);
+        let (tx, rx) = mpsc::sync_channel::<WebhookJob>(capacity);
 
         thread::Builder::new()
             .name("wirewarden-webhook".to_string())
@@ -255,26 +371,40 @@ impl WebhookNotifier {
 
                 let mut filter = WebhookFilter::new(config.min_severity, config.cooldown_secs);
 
-                while let Ok(alert) = rx.recv() {
-                    if !filter.should_send(&alert, Instant::now()) {
-                        continue;
-                    }
-                    let payload = format_webhook_payload(&alert, &config);
+                while let Ok(job) = rx.recv() {
+                    let (payload, label) = match job {
+                        WebhookJob::Alert(alert) => {
+                            if !filter.should_send(&alert, Instant::now()) {
+                                continue;
+                            }
+                            (format_webhook_payload(&alert, &config), alert.detector)
+                        }
+                        WebhookJob::AlertForce(alert) => {
+                            if !filter.should_send_ignoring_severity(&alert, Instant::now()) {
+                                continue;
+                            }
+                            (format_webhook_payload(&alert, &config), alert.detector)
+                        }
+                        WebhookJob::Digest(digest) => (
+                            format_weekly_digest_payload(&digest, &config),
+                            "weekly_digest".to_string(),
+                        ),
+                    };
                     let res = runtime.block_on(client.post(&config.url).json(&payload).send());
                     match res {
                         Ok(resp) if resp.status().is_success() => {}
                         Ok(resp) => {
                             warn!(
                                 status = %resp.status(),
-                                detector = %alert.detector,
+                                detector = %label,
                                 "webhook endpoint returned non-success status"
                             );
                         }
                         Err(err) => {
                             warn!(
                                 error = %err,
-                                detector = %alert.detector,
-                                "failed to deliver webhook alert"
+                                detector = %label,
+                                "failed to deliver webhook payload"
                             );
                         }
                     }
@@ -333,10 +463,37 @@ impl WebhookNotifier {
     /// Non-blockingly queues an alert for delivery. Returns `false` if the queue is full
     /// or the background worker has stopped.
     pub fn notify(&self, alert: Alert) -> bool {
-        match self.tx.try_send(alert) {
+        match self.tx.try_send(WebhookJob::Alert(alert)) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => {
                 warn!("webhook queue full; dropping alert");
+                false
+            }
+            Err(TrySendError::Disconnected(_)) => false,
+        }
+    }
+
+    /// Non-blockingly queues an alert for delivery, bypassing `min_severity` while still
+    /// enforcing per-key cooldown. Returns `false` if the queue is full or the background
+    /// worker has stopped.
+    pub fn notify_force(&self, alert: Alert) -> bool {
+        match self.tx.try_send(WebhookJob::AlertForce(alert)) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                warn!("webhook queue full; dropping alert");
+                false
+            }
+            Err(TrySendError::Disconnected(_)) => false,
+        }
+    }
+
+    /// Non-blockingly queues a weekly digest for delivery. Returns `false` if the queue is full
+    /// or the background worker has stopped.
+    pub fn notify_digest(&self, digest: WeeklyDigest) -> bool {
+        match self.tx.try_send(WebhookJob::Digest(digest)) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                warn!("webhook queue full; dropping weekly digest");
                 false
             }
             Err(TrySendError::Disconnected(_)) => false,
@@ -353,12 +510,12 @@ impl WebhookNotifier {
 
 /// `AlertSink` adapter that forwards cloned alerts non-blockingly to a `WebhookNotifier`.
 pub struct WebhookAlertSink {
-    tx: SyncSender<Alert>,
+    tx: SyncSender<WebhookJob>,
 }
 
 impl AlertSink for WebhookAlertSink {
     fn emit(&mut self, alert: &Alert) -> Result<(), AlertError> {
-        if let Err(TrySendError::Full(_)) = self.tx.try_send(alert.clone()) {
+        if let Err(TrySendError::Full(_)) = self.tx.try_send(WebhookJob::Alert(alert.clone())) {
             warn!("webhook queue full; dropping alert");
         }
         Ok(())
@@ -475,10 +632,105 @@ mod tests {
     }
 
     #[test]
+    fn filter_ignoring_severity_bypasses_min_severity_but_keeps_cooldown() {
+        let mut filter = WebhookFilter::new(Severity::High, 60);
+        let t0 = Instant::now();
+        let new_dev = sample_alert(Severity::Medium, "new_device", [10, 0, 0, 9], [10, 0, 0, 9]);
+
+        assert!(!filter.should_send(&new_dev, t0));
+        assert!(filter.should_send_ignoring_severity(&new_dev, t0));
+        assert!(!filter.should_send_ignoring_severity(&new_dev, t0 + Duration::from_secs(30)));
+        assert!(filter.should_send_ignoring_severity(&new_dev, t0 + Duration::from_secs(60)));
+    }
+
+    #[test]
     fn from_alerting_config_returns_none_when_unset() {
         let cfg = AlertingConfig::default();
         assert!(WebhookNotifier::from_alerting_config(&cfg)
             .unwrap()
             .is_none());
+    }
+
+    fn sample_digest() -> WeeklyDigest {
+        WeeklyDigest {
+            period_days: 7,
+            total_alerts: 12,
+            high_or_critical: 3,
+            new_devices: 2,
+            total_devices: 15,
+            health_score: 78,
+            top_sources: vec![("192.168.1.10".into(), 5), ("192.168.1.20".into(), 3)],
+            top_detectors: vec![("port_scan".into(), 7), ("dns_tunneling".into(), 5)],
+            summary_text: "Network posture remained mostly steady over the past 7 days.".into(),
+        }
+    }
+
+    #[test]
+    fn formats_weekly_digest_generic_payload() {
+        let digest = sample_digest();
+        let cfg = WebhookConfig::new("https://example.com/hook", WebhookFormat::Generic);
+        let payload = format_weekly_digest_payload(&digest, &cfg);
+
+        assert_eq!(payload["type"], "weekly_digest");
+        assert_eq!(payload["summary"], digest.summary_text);
+        assert_eq!(payload["digest"]["period_days"], 7);
+        assert_eq!(payload["digest"]["total_alerts"], 12);
+        assert_eq!(payload["digest"]["high_or_critical"], 3);
+        assert_eq!(payload["digest"]["new_devices"], 2);
+        assert_eq!(payload["digest"]["total_devices"], 15);
+        assert_eq!(payload["digest"]["health_score"], 78);
+    }
+
+    #[test]
+    fn formats_weekly_digest_discord_payload() {
+        let digest = sample_digest();
+        let cfg = WebhookConfig::new("https://discord.com/api/webhooks/x", WebhookFormat::Discord);
+        let payload = format_weekly_digest_payload(&digest, &cfg);
+
+        let embed = &payload["embeds"][0];
+        assert_eq!(embed["title"], "WireWarden Weekly Summary (7d)");
+        assert_eq!(embed["description"], digest.summary_text);
+        assert_eq!(embed["color"], 0xF59E0B);
+        assert_eq!(embed["footer"]["text"], "WireWarden");
+        let fields = embed["fields"].as_array().unwrap();
+        assert_eq!(fields.len(), 7);
+        assert!(fields
+            .iter()
+            .any(|f| f["name"] == "Health Score" && f["value"] == "78/100"));
+        assert!(fields
+            .iter()
+            .any(|f| f["name"] == "Top Sources"
+                && f["value"] == "192.168.1.10 (5), 192.168.1.20 (3)"));
+    }
+
+    #[test]
+    fn formats_weekly_digest_slack_payload() {
+        let digest = sample_digest();
+        let cfg = WebhookConfig::new("https://hooks.slack.com/x", WebhookFormat::Slack);
+        let payload = format_weekly_digest_payload(&digest, &cfg);
+
+        let text = payload["text"].as_str().unwrap();
+        assert!(text.contains("*WireWarden Weekly Summary (7d)*"));
+        assert!(text.contains("Health Score: *78/100*"));
+        assert!(text.contains("Alerts: 12 (High/Critical: 3)"));
+        assert!(text.contains("Devices: 15 (2 new)"));
+        assert!(text.contains("port_scan (7), dns_tunneling (5)"));
+    }
+
+    #[test]
+    fn formats_weekly_digest_telegram_payload() {
+        let digest = sample_digest();
+        let mut cfg = WebhookConfig::new(
+            "https://api.telegram.org/bot123/sendMessage",
+            WebhookFormat::Telegram,
+        );
+        cfg.telegram_chat_id = Some("-100555".into());
+        let payload = format_weekly_digest_payload(&digest, &cfg);
+
+        assert_eq!(payload["chat_id"], "-100555");
+        let text = payload["text"].as_str().unwrap();
+        assert!(text.contains("WireWarden Weekly Summary (7d)"));
+        assert!(text.contains("Health Score: 78/100"));
+        assert!(text.contains("192.168.1.10 (5), 192.168.1.20 (3)"));
     }
 }

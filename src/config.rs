@@ -228,6 +228,8 @@ pub struct AlertingConfig {
     pub webhook_format: String,
     pub webhook_min_severity: Severity,
     pub telegram_chat_id: Option<String>,
+    pub notify_new_devices: bool,
+    pub weekly_summary: bool,
 }
 
 impl Default for AlertingConfig {
@@ -240,6 +242,8 @@ impl Default for AlertingConfig {
             webhook_format: "generic".to_string(),
             webhook_min_severity: Severity::High,
             telegram_chat_id: None,
+            notify_new_devices: true,
+            weekly_summary: false,
         }
     }
 }
@@ -487,6 +491,8 @@ mod tests {
         assert_eq!(parsed.dns_tunneling.window_secs, 60);
         assert!(parsed.alerting.console);
         assert_eq!(parsed.alerting.min_severity, Severity::Low);
+        assert!(parsed.alerting.notify_new_devices);
+        assert!(!parsed.alerting.weekly_summary);
         assert!(parsed.ai.enabled);
         assert_eq!(parsed.ai.provider, "auto");
         assert!(!parsed.ai.enable_internet_lookup);
@@ -504,6 +510,18 @@ mod tests {
             toml::from_str("[alerting]\nmin_severity = \"high\"\n").expect("deserialize");
         assert_eq!(parsed.alerting.min_severity, Severity::High);
         assert!(parsed.alerting.console);
+        assert!(parsed.alerting.notify_new_devices);
+        assert!(!parsed.alerting.weekly_summary);
+
+        let custom: Config =
+            toml::from_str("[alerting]\nnotify_new_devices = false\nweekly_summary = true\n")
+                .expect("deserialize custom alerting flags");
+        assert!(!custom.alerting.notify_new_devices);
+        assert!(custom.alerting.weekly_summary);
+        let serialized = toml::to_string_pretty(&custom).expect("serialize");
+        let reparsed: Config = toml::from_str(&serialized).expect("reparse");
+        assert!(!reparsed.alerting.notify_new_devices);
+        assert!(reparsed.alerting.weekly_summary);
     }
 
     #[test]

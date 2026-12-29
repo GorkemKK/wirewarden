@@ -4,6 +4,7 @@ pub mod capture;
 pub mod config;
 pub mod demo;
 pub mod detectors;
+pub mod discovery;
 pub mod engine;
 pub mod flow;
 pub mod intel;

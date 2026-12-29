@@ -65,6 +65,28 @@
         device_offline: "Çevrimdışı",
         device_mac: "MAC",
         device_vendor: "Üretici",
+        device_first_seen: "İlk görülme",
+        device_last_seen: "Son görülme",
+        btn_history: "Geçmiş",
+        history_title: (name) => `Cihaz Geçmişi: ${name}`,
+        history_loading: "Cihaz geçmişi yükleniyor...",
+        history_empty: "Bu cihaz için henüz kayıtlı etkinlik yok.",
+        history_err: "Cihaz geçmişi alınamadı",
+        history_mac: "MAC",
+        history_events: {
+          first_seen: "İlk kez görüldü",
+          online: "Çevrimiçi oldu",
+          offline: "Çevrimdışı oldu"
+        },
+        btn_desktop_notify: "Masaüstü Bildirimi",
+        btn_desktop_notify_on: "Masaüstü Bildirimi: Açık",
+        btn_desktop_notify_title: "Yüksek, kritik ve yeni cihaz uyarılarında tarayıcı bildirimi al",
+        notify_unsupported: "Bu tarayıcı masaüstü bildirimlerini desteklemiyor.",
+        notify_denied: "Masaüstü bildirim izni engellenmiş. Tarayıcı site ayarlarından izin verebilirsiniz.",
+        notify_enabled: "Masaüstü bildirimleri açıldı.",
+        notify_disabled: "Masaüstü bildirimleri kapatıldı.",
+        notify_alert_title: (sev) => `Wirewarden (${sev})`,
+        notify_alert_fallback: "Yeni güvenlik uyarısı tespit edildi.",
         rename_change: "Adı değiştir",
         rename_add: "Ad ver",
         rename_who: "Bu cihaz kimin?",
@@ -96,14 +118,16 @@
           syn_flood: "SYN Flood (DoS)",
           data_exfiltration: "Yüksek Veri Çıkışı",
           dns_tunneling: "DNS Tünelleme",
-          live_connection: "Riskli Canlı Bağlantı"
+          live_connection: "Riskli Canlı Bağlantı",
+          new_device: "Yeni Cihaz"
         },
         detector_options: {
           port_scan: "Port Taraması",
           syn_flood: "SYN Flood",
           data_exfiltration: "Veri Çıkışı / Sızdırma",
           dns_tunneling: "DNS Tünelleme",
-          live_connection: "Canlı Bağlantı"
+          live_connection: "Canlı Bağlantı",
+          new_device: "Yeni Cihaz"
         },
         severity_labels: {
           critical: "Kritik",
@@ -258,6 +282,28 @@
         device_offline: "Offline",
         device_mac: "MAC",
         device_vendor: "Vendor",
+        device_first_seen: "First seen",
+        device_last_seen: "Last seen",
+        btn_history: "History",
+        history_title: (name) => `Device History: ${name}`,
+        history_loading: "Loading device history...",
+        history_empty: "No presence events recorded for this device yet.",
+        history_err: "Failed to load device history",
+        history_mac: "MAC",
+        history_events: {
+          first_seen: "First seen",
+          online: "Came online",
+          offline: "Went offline"
+        },
+        btn_desktop_notify: "Desktop Alerts",
+        btn_desktop_notify_on: "Desktop Alerts: On",
+        btn_desktop_notify_title: "Receive browser notifications for high, critical, and new device alerts",
+        notify_unsupported: "This browser does not support desktop notifications.",
+        notify_denied: "Desktop notification permission is blocked. You can enable it in your browser site settings.",
+        notify_enabled: "Desktop notifications enabled.",
+        notify_disabled: "Desktop notifications disabled.",
+        notify_alert_title: (sev) => `Wirewarden (${sev})`,
+        notify_alert_fallback: "New security alert detected.",
         rename_change: "Rename",
         rename_add: "Name device",
         rename_who: "Who owns this device?",
@@ -289,14 +335,16 @@
           syn_flood: "SYN Flood (DoS)",
           data_exfiltration: "Data Exfiltration",
           dns_tunneling: "DNS Tunneling",
-          live_connection: "Risky Live Connection"
+          live_connection: "Risky Live Connection",
+          new_device: "New Device"
         },
         detector_options: {
           port_scan: "Port Scan",
           syn_flood: "SYN Flood",
           data_exfiltration: "Data Exfiltration",
           dns_tunneling: "DNS Tunneling",
-          live_connection: "Live Connection"
+          live_connection: "Live Connection",
+          new_device: "New Device"
         },
         severity_labels: {
           critical: "Critical",
@@ -402,8 +450,20 @@
       }
     })();
 
+    const initialDesktopNotify = (() => {
+      try {
+        return localStorage.getItem("ww_desktop_notify") === "on";
+      } catch {
+        return false;
+      }
+    })();
+
     const state = {
       lang: initialLang,
+      desktopNotify: initialDesktopNotify,
+      seenAlertIds: new Set(),
+      maxSeenAlertId: 0,
+      alertsSeeded: false,
       minSeverity: "",
       detector: "",
       q: "",
@@ -428,7 +488,8 @@
       resolver: null,
       mode: null,
       previousFocus: null,
-      validate: null
+      validate: null,
+      historyToken: 0
     };
 
     const $ = (id) => document.getElementById(id);
@@ -534,8 +595,23 @@
       modalState.mode = null;
       modalState.validate = null;
       modalState.previousFocus = null;
+      modalState.historyToken += 1;
       backdrop.classList.remove("show");
       backdrop.setAttribute("aria-hidden", "true");
+      const dialog = $("modalDialog");
+      if (dialog) {
+        dialog.classList.remove("modal-wide");
+        dialog.setAttribute("aria-describedby", "modalMessage");
+      }
+      const bodyEl = $("modalBody");
+      if (bodyEl) {
+        bodyEl.textContent = "";
+        bodyEl.hidden = true;
+      }
+      const cancelBtn = $("modalCancel");
+      if (cancelBtn) cancelBtn.hidden = false;
+      const msgEl = $("modalMessage");
+      if (msgEl) msgEl.hidden = false;
       if (prev && typeof prev.focus === "function" && document.contains(prev)) {
         prev.focus();
       }
@@ -558,7 +634,7 @@
 
     function submitModal() {
       if (!modalState.resolver) return;
-      if (modalState.mode === "confirm") {
+      if (modalState.mode === "confirm" || modalState.mode === "info") {
         closeModal(true);
         return;
       }
@@ -583,16 +659,66 @@
         modalState.previousFocus = document.activeElement;
         $("modalTitle").textContent = title || "";
         $("modalMessage").textContent = message || "";
+        $("modalMessage").hidden = false;
+        const bodyEl = $("modalBody");
+        if (bodyEl) {
+          bodyEl.textContent = "";
+          bodyEl.hidden = true;
+        }
+        const confirmDialog = $("modalDialog");
+        confirmDialog.classList.remove("modal-wide");
+        confirmDialog.setAttribute("aria-describedby", "modalMessage");
         $("modalInputWrap").hidden = true;
         setModalError("");
-        $("modalCancel").textContent = cancelText || t("btn_cancel");
+        const cancelBtn = $("modalCancel");
+        cancelBtn.hidden = false;
+        cancelBtn.textContent = cancelText || t("btn_cancel");
         const confirmBtn = $("modalConfirm");
         confirmBtn.textContent = confirmText || t("btn_save");
         confirmBtn.className = danger ? "btn-sm btn-danger" : "btn-sm btn-primary";
         const backdrop = $("modalBackdrop");
         backdrop.classList.add("show");
         backdrop.setAttribute("aria-hidden", "false");
-        $("modalCancel").focus();
+        cancelBtn.focus();
+      });
+    }
+
+    function openInfoModal({ title, message = "", confirmText, wide = false }) {
+      if (modalState.resolver) closeModal(false);
+      return new Promise((resolve) => {
+        modalState.resolver = resolve;
+        modalState.mode = "info";
+        modalState.validate = null;
+        modalState.previousFocus = document.activeElement;
+        $("modalTitle").textContent = title || "";
+        const msgEl = $("modalMessage");
+        msgEl.textContent = message;
+        msgEl.hidden = !message;
+        const bodyEl = $("modalBody");
+        if (bodyEl) {
+          bodyEl.textContent = "";
+          bodyEl.hidden = false;
+        }
+        const dialog = $("modalDialog");
+        if (dialog) {
+          dialog.classList.toggle("modal-wide", Boolean(wide));
+          if (message) {
+            dialog.setAttribute("aria-describedby", "modalMessage");
+          } else {
+            dialog.removeAttribute("aria-describedby");
+          }
+        }
+        $("modalInputWrap").hidden = true;
+        setModalError("");
+        const cancelBtn = $("modalCancel");
+        if (cancelBtn) cancelBtn.hidden = true;
+        const confirmBtn = $("modalConfirm");
+        confirmBtn.textContent = confirmText || t("btn_close");
+        confirmBtn.className = "btn-sm btn-primary";
+        const backdrop = $("modalBackdrop");
+        backdrop.classList.add("show");
+        backdrop.setAttribute("aria-hidden", "false");
+        confirmBtn.focus();
       });
     }
 
@@ -605,13 +731,24 @@
         modalState.previousFocus = document.activeElement;
         $("modalTitle").textContent = title || "";
         $("modalMessage").textContent = message || "";
+        $("modalMessage").hidden = false;
+        const bodyEl = $("modalBody");
+        if (bodyEl) {
+          bodyEl.textContent = "";
+          bodyEl.hidden = true;
+        }
+        const promptDialog = $("modalDialog");
+        promptDialog.classList.remove("modal-wide");
+        promptDialog.setAttribute("aria-describedby", "modalMessage");
         $("modalInputWrap").hidden = false;
         const input = $("modalInput");
         input.value = defaultValue;
         input.placeholder = placeholder;
         setModalError("");
         updateModalCounter();
-        $("modalCancel").textContent = cancelText || t("btn_cancel");
+        const cancelBtn = $("modalCancel");
+        cancelBtn.hidden = false;
+        cancelBtn.textContent = cancelText || t("btn_cancel");
         const confirmBtn = $("modalConfirm");
         confirmBtn.textContent = confirmText || t("btn_save");
         confirmBtn.className = "btn-sm btn-primary";
@@ -627,7 +764,7 @@
       const dialog = $("modalDialog");
       if (!dialog) return [];
       return Array.from(
-        dialog.querySelectorAll("button:not(:disabled), input:not(:disabled)")
+        dialog.querySelectorAll("button:not(:disabled), input:not(:disabled), [tabindex='0']:not([hidden])")
       ).filter((el) => el.offsetParent !== null);
     }
 
@@ -754,6 +891,118 @@
       }
     }
 
+    function isDesktopNotifySupported() {
+      return typeof window !== "undefined" && "Notification" in window;
+    }
+
+    function isDesktopNotifyActive() {
+      return Boolean(state.desktopNotify && isDesktopNotifySupported() && Notification.permission === "granted");
+    }
+
+    function persistDesktopNotify(enabled) {
+      state.desktopNotify = Boolean(enabled);
+      try { localStorage.setItem("ww_desktop_notify", state.desktopNotify ? "on" : "off"); } catch {}
+    }
+
+    function updateDesktopNotifyButton() {
+      const btn = $("btnDesktopNotify");
+      if (!btn) return;
+      const active = isDesktopNotifyActive();
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+      btn.setAttribute("title", t("btn_desktop_notify_title"));
+      btn.textContent = active ? t("btn_desktop_notify_on") : t("btn_desktop_notify");
+    }
+
+    async function toggleDesktopNotify() {
+      if (!isDesktopNotifySupported()) {
+        persistDesktopNotify(false);
+        updateDesktopNotifyButton();
+        showBanner(t("notify_unsupported"), "err");
+        return;
+      }
+      if (state.desktopNotify && Notification.permission === "granted") {
+        persistDesktopNotify(false);
+        updateDesktopNotifyButton();
+        showBanner(t("notify_disabled"), "ok");
+        return;
+      }
+      if (Notification.permission === "denied") {
+        persistDesktopNotify(false);
+        updateDesktopNotifyButton();
+        showBanner(t("notify_denied"), "err");
+        return;
+      }
+      if (Notification.permission === "granted") {
+        persistDesktopNotify(true);
+        updateDesktopNotifyButton();
+        showBanner(t("notify_enabled"), "ok");
+        return;
+      }
+      try {
+        const permission = await Notification.requestPermission();
+        if (permission === "granted") {
+          persistDesktopNotify(true);
+          updateDesktopNotifyButton();
+          showBanner(t("notify_enabled"), "ok");
+        } else {
+          persistDesktopNotify(false);
+          updateDesktopNotifyButton();
+          showBanner(t("notify_denied"), "err");
+        }
+      } catch {
+        persistDesktopNotify(false);
+        updateDesktopNotifyButton();
+        showBanner(t("notify_unsupported"), "err");
+      }
+    }
+
+    function processAlertNotifications(alerts) {
+      const list = Array.isArray(alerts) ? alerts : [];
+      const unfiltered = !state.minSeverity && !state.detector && !state.q;
+      if (!state.alertsSeeded) {
+        if (!unfiltered) return;
+        list.forEach((a) => {
+          if (a && a.id != null) {
+            state.seenAlertIds.add(a.id);
+            const numId = Number(a.id);
+            if (Number.isFinite(numId) && numId > state.maxSeenAlertId) {
+              state.maxSeenAlertId = numId;
+            }
+          }
+        });
+        state.alertsSeeded = true;
+        return;
+      }
+
+      const fresh = [];
+      list.forEach((a) => {
+        if (!a || a.id == null) return;
+        if (state.seenAlertIds.has(a.id)) return;
+        state.seenAlertIds.add(a.id);
+        const numId = Number(a.id);
+        const isStrictlyNew = Number.isFinite(numId) ? numId > state.maxSeenAlertId : true;
+        if (Number.isFinite(numId) && numId > state.maxSeenAlertId) {
+          state.maxSeenAlertId = numId;
+        }
+        if (isStrictlyNew) fresh.push(a);
+      });
+
+      if (!isDesktopNotifyActive() || !fresh.length) return;
+      const sevLabels = t("severity_labels") || {};
+      fresh.forEach((a) => {
+        if (a.is_trusted || a.is_demo) return;
+        const shouldNotify = a.severity === "high" || a.severity === "critical" || a.detector === "new_device";
+        if (!shouldNotify) return;
+        const sevLabel = sevLabels[a.severity] || a.severity || "";
+        const title = t("notify_alert_title", sevLabel);
+        const body = a.short_headline || a.short_verdict || t("notify_alert_fallback");
+        try {
+          new Notification(title, { body: String(body), tag: `ww-alert-${a.id}` });
+        } catch {}
+      });
+    }
+
     function applyStaticI18n() {
       document.documentElement.setAttribute("lang", state.lang);
       document.title = t("page_title");
@@ -774,6 +1023,7 @@
 
       renderAiBadge();
       updateThemeButton();
+      updateDesktopNotifyButton();
 
       $("btnScan").textContent = state.scanning ? t("btn_scanning") : t("btn_scan");
       $("btnScanInline").textContent = state.scanning ? t("btn_scanning") : t("btn_scan_inline");
@@ -1046,6 +1296,7 @@
       const res = await fetch("/api/alerts?" + params.toString());
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error || t("err_alerts"));
+      processAlertNotifications(data);
       renderAlerts(data);
     }
 
@@ -1247,7 +1498,6 @@
             d.ip,
             d.mac,
             d.vendor,
-            d.hostname,
             d.device_type,
             deviceCategoryLabel(d),
             d.role_label
@@ -1281,7 +1531,13 @@
           : "";
         const macLine = d.mac ? `<div>${esc(t("device_mac"))}: ${esc(d.mac)}</div>` : "";
         const vendorLine = d.vendor ? `<div>${esc(t("device_vendor"))}: ${esc(d.vendor)}</div>` : "";
+        const firstSeenLine = d.first_seen ? `<div>${esc(t("device_first_seen"))}: ${esc(formatDate(d.first_seen))}</div>` : "";
+        const lastSeenLine = d.last_seen ? `<div>${esc(t("device_last_seen"))}: ${esc(formatDate(d.last_seen))}</div>` : "";
+        const seenBlock = (firstSeenLine || lastSeenLine)
+          ? `<div class="device-seen">${firstSeenLine}${lastSeenLine}</div>`
+          : "";
         const renameLbl = d.custom_name ? t("rename_change") : t("rename_add");
+        const historyBtn = `<button type="button" class="history-link" data-history-ip="${esc(d.ip)}" data-history-name="${esc(d.display_name)}">${esc(t("btn_history"))}</button>`;
         const forgetBtn = !d.online
           ? `<button type="button" class="forget-link" data-forget-ip="${esc(d.ip)}" data-forget-name="${esc(d.display_name)}">${esc(t("btn_forget"))}</button>`
           : "";
@@ -1302,9 +1558,11 @@
               ${macLine}
               ${vendorLine}
             </div>
+            ${seenBlock}
             <div class="device-foot">
               <span>${esc(statusTxt)}</span>
               <div class="device-foot-actions">
+                ${historyBtn}
                 ${forgetBtn}
                 <button type="button" class="rename-link" data-rename-ip="${esc(d.ip)}" data-current-name="${esc(d.custom_name || "")}">${esc(renameLbl)}</button>
               </div>
@@ -1455,6 +1713,9 @@
         if (!res.ok) throw new Error(data.error || t("err_clear"));
         state.investigations = {};
         state.investigatingIds = {};
+        state.seenAlertIds.clear();
+        state.maxSeenAlertId = 0;
+        state.alertsSeeded = true;
         await Promise.all([loadSummary(), loadAlerts()]);
         showBanner(t("toast_cleared", data.cleared), "ok");
       } catch (err) {
@@ -1547,6 +1808,115 @@
       }
     }
 
+    async function showDeviceHistory(ip, displayName) {
+      const label = displayName && displayName !== ip ? `${displayName} (${ip})` : ip;
+      const reqToken = modalState.historyToken + 1;
+      openInfoModal({
+        title: t("history_title", label),
+        message: "",
+        confirmText: t("btn_close"),
+        wide: true
+      });
+      modalState.historyToken = reqToken;
+
+      const bodyEl = $("modalBody");
+      if (bodyEl) {
+        bodyEl.textContent = "";
+        const loadingP = document.createElement("p");
+        loadingP.className = "empty-mini";
+        loadingP.textContent = t("history_loading");
+        bodyEl.appendChild(loadingP);
+      }
+
+      try {
+        const res = await fetch(`/api/devices/${encodeURIComponent(ip)}/history?lang=${encodeURIComponent(state.lang)}`);
+        const data = await safeJson(res);
+        if (!modalState.resolver || modalState.mode !== "info" || modalState.historyToken !== reqToken) return;
+        if (!res.ok) throw new Error(data.error || t("history_err"));
+
+        if (!bodyEl) return;
+        bodyEl.textContent = "";
+
+        if (data.first_seen || data.last_seen) {
+          const metaDiv = document.createElement("div");
+          metaDiv.className = "history-meta";
+          if (data.first_seen) {
+            const s = document.createElement("span");
+            s.textContent = `${t("device_first_seen")}: ${formatDate(data.first_seen)}`;
+            metaDiv.appendChild(s);
+          }
+          if (data.last_seen) {
+            const s = document.createElement("span");
+            s.textContent = `${t("device_last_seen")}: ${formatDate(data.last_seen)}`;
+            metaDiv.appendChild(s);
+          }
+          bodyEl.appendChild(metaDiv);
+        }
+
+        const events = Array.isArray(data.events) ? data.events : [];
+        if (!events.length) {
+          const emptyP = document.createElement("p");
+          emptyP.className = "empty-mini";
+          emptyP.textContent = t("history_empty");
+          bodyEl.appendChild(emptyP);
+          return;
+        }
+
+        const eventLabels = t("history_events") || {};
+        const ul = document.createElement("ul");
+        ul.className = "history-timeline";
+        events.forEach((ev) => {
+          const li = document.createElement("li");
+          li.className = "history-item";
+
+          const dot = document.createElement("span");
+          const evType = String(ev && ev.event_type ? ev.event_type : "unknown");
+          const allowedTypes = ["first_seen", "online", "offline"];
+          dot.className = `history-dot${allowedTypes.includes(evType) ? ` event-${evType}` : ""}`;
+          dot.setAttribute("aria-hidden", "true");
+          li.appendChild(dot);
+
+          const content = document.createElement("div");
+          content.className = "history-item-content";
+
+          const head = document.createElement("div");
+          head.className = "history-item-head";
+
+          const lbl = document.createElement("span");
+          lbl.className = "history-label";
+          lbl.textContent = eventLabels[evType] || evType;
+          head.appendChild(lbl);
+
+          if (ev && ev.timestamp) {
+            const ts = document.createElement("span");
+            ts.className = "history-time";
+            ts.textContent = formatDate(ev.timestamp);
+            head.appendChild(ts);
+          }
+          content.appendChild(head);
+
+          if (ev && ev.mac) {
+            const mac = document.createElement("div");
+            mac.className = "history-mac";
+            mac.textContent = `${t("history_mac")}: ${ev.mac}`;
+            content.appendChild(mac);
+          }
+
+          li.appendChild(content);
+          ul.appendChild(li);
+        });
+        bodyEl.appendChild(ul);
+      } catch (err) {
+        if (!modalState.resolver || modalState.mode !== "info" || modalState.historyToken !== reqToken) return;
+        if (!bodyEl) return;
+        bodyEl.textContent = "";
+        const errP = document.createElement("p");
+        errP.className = "empty-mini text-err";
+        errP.textContent = `${t("history_err")}: ${err.message}`;
+        bodyEl.appendChild(errP);
+      }
+    }
+
     // Wire events
     $("btnTheme").addEventListener("click", toggleTheme);
     $("langTr").addEventListener("click", () => setLanguage("tr"));
@@ -1555,6 +1925,8 @@
     $("btnScan").addEventListener("click", scanNetworkNow);
     $("btnScanInline").addEventListener("click", scanNetworkNow);
     $("btnRefresh").addEventListener("click", refreshAll);
+    const desktopNotifyBtn = $("btnDesktopNotify");
+    if (desktopNotifyBtn) desktopNotifyBtn.addEventListener("click", toggleDesktopNotify);
     $("btnClear").addEventListener("click", clearAlerts);
     $("bannerClose").addEventListener("click", hideBanner);
 
@@ -1630,6 +2002,11 @@
       const normBtn = e.target.closest("[data-feedback-normal]");
       if (normBtn) {
         markNormal(normBtn.dataset.feedbackNormal, normBtn);
+        return;
+      }
+      const historyBtn = e.target.closest("[data-history-ip]");
+      if (historyBtn) {
+        showDeviceHistory(historyBtn.dataset.historyIp, historyBtn.dataset.historyName);
         return;
       }
       const renameBtn = e.target.closest("[data-rename-ip]");
