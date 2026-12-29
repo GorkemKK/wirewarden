@@ -45,10 +45,15 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 CapabilityBoundingSet=
 AmbientCapabilities=
 
-# For live interface capture (`wirewarden live --interface eth0`), create a
-# drop-in override granting only the minimal capture capabilities:
+# For integrated live interface capture, create a drop-in override with
+# `sudo systemctl edit wirewarden` granting only the minimal capture
+# capabilities and address families (replace `eth0` with your interface):
+#   [Service]
+#   ExecStart=
+#   ExecStart=/usr/local/bin/wirewarden serve --interface eth0 --host 127.0.0.1 --port 8080 --db /var/lib/wirewarden/wirewarden.db
 #   CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
 #   AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+#   RestrictAddressFamilies=AF_PACKET AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

@@ -29,17 +29,23 @@ I wanted a single binary you can drop on a Windows PC or a small Linux box, open
 
 ### What it does
 
-Scans your local network automatically every 60 seconds without needing PCAP drivers or admin rights on Windows. It also listens passively to local mDNS and SSDP multicast announcements (receive-only, zero packets sent, zero admin rights) to enrich hostnames, vendors, and device types. It lists online and offline devices with first-seen and last-seen timestamps plus a per-device presence history timeline, groups them into categories (PC, phone, router, IoT, NAS, TV, printer, VM), lets you rename or filter them, and shows which local apps currently have open outbound connections.
+**Device discovery:** Scans your local network every 60 seconds using the system ARP table and receive-only mDNS/SSDP multicast listeners (zero packets sent, zero admin rights). Lists online and offline devices with first-seen and last-seen timestamps, per-device presence history timelines, device categories (PC, phone, router, IoT, NAS, TV, printer, VM), custom names, and an embedded 250-prefix offline IEEE OUI vendor table covering 46 brands. Because background scanning is passive, devices your machine has not communicated with recently may not appear until you click **Scan Network Now** or enable `active_lan_discovery`.
 
-You can also drag and drop `.pcap` or `.pcapng` files (from Wireshark, tcpdump, or Windows `pktmon`, up to 100 MB) right into the dashboard for instant offline analysis.
+**Live connection monitoring:** Shows which local apps currently have open outbound connections and alerts on risky live connections and newly joined devices (after your initial baseline scan).
 
-Built-in detectors look for vertical and horizontal port scans, SYN floods, asymmetric large uploads (with per-device baselines and split-flow tracking), DNS tunneling (with allowlisting for benign CDN/DKIM/ACME traffic), risky live connections, newly joined devices (after your initial baseline scan), and any custom rules you define.
+**Offline PCAP analysis:** Drag and drop `.pcap` or `.pcapng` files (from Wireshark, tcpdump, or Windows `pktmon`, up to 100 MB) right into the dashboard for instant offline analysis.
 
-Vendor lookups use an embedded 250-prefix offline IEEE OUI table covering 46 common brands (Apple, Samsung, Xiaomi, TP-Link, Ubiquiti, MikroTik, Raspberry Pi, Synology, VMware, and more).
+**Threat detection:** Built-in detectors look for vertical and horizontal port scans, SYN floods, asymmetric large uploads (with per-device baselines and split-flow tracking), DNS tunneling (with allowlisting for benign CDN/DKIM/ACME traffic), and any custom rules you define. Live packet capture for these detectors requires Linux or macOS built with `--features live-capture` (`wirewarden serve --interface eth0`).
 
-On Linux and macOS (compiled with `--features live-capture`), `wirewarden serve --interface eth0` runs live packet capture and the web dashboard inside the same process.
+**Dashboard and alerting:** Includes Light and Dark themes (Light by default), EN/TR language toggle (EN by default), opt-in browser desktop notifications for high, critical, and new-device alerts, one-click "Yes, normal" suppression rules, SQLite WAL storage, optional webhook alerts (Discord, Slack, Telegram, generic JSON), and an optional weekly summary report (`/api/report/weekly` and `POST /api/report/weekly/send`).
 
-Also includes Light and Dark themes (Light by default), EN/TR language toggle (EN by default), opt-in browser desktop notifications for high, critical, and new-device alerts, one-click "Yes, normal" suppression rules, SQLite WAL storage, optional webhook alerts for Discord, Slack, Telegram, or generic JSON endpoints, and an optional weekly summary report (`/api/report/weekly` and `POST /api/report/weekly/send`).
+| Capability | Windows release | Linux release (`--features live-capture`) |
+| :--- | :---: | :---: |
+| Passive LAN, mDNS, and SSDP device discovery | Yes | Yes |
+| Live outbound process connection monitoring | Yes | Yes |
+| New-device and risky-connection alerts | Yes | Yes |
+| Offline `.pcap` and `.pcapng` analysis (all detectors) | Yes | Yes |
+| Live packet capture (port scan, SYN flood, data exfiltration, DNS tunneling) | No (offline PCAP only) | Yes (`serve --interface <iface>`) |
 
 ### Screenshots
 
@@ -88,6 +94,27 @@ sudo ./deploy/install-linux.sh --bin ./wirewarden
 sudo systemctl enable --now wirewarden
 ```
 
+By default, `wirewarden.service` runs in passive mode without packet capture privileges. To enable live packet capture on an interface (replace `eth0` with your interface name), create a drop-in override with `sudo systemctl edit wirewarden` and add:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/wirewarden serve --interface eth0 --host 127.0.0.1 --port 8080 --db /var/lib/wirewarden/wirewarden.db
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+RestrictAddressFamilies=AF_PACKET AF_NETLINK
+```
+
+Then restart the service with `sudo systemctl restart wirewarden`.
+
+On a headless Linux server, the dashboard binds to `127.0.0.1:8080` only. Access it from another machine over SSH port forwarding:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 user@server
+```
+
+Then open `http://127.0.0.1:8080` in your local browser.
+
 With **Docker**:
 
 The Docker image is intended mainly for offline `.pcap`/`.pcapng` analysis. For live packet capture, run the Linux release binary directly.
@@ -103,7 +130,9 @@ Do not expose the dashboard directly outside your local network. Because it serv
 
 ### Configuration
 
-Generate a default `wirewarden.toml` with `wirewarden init-config --output wirewarden.toml`. If a `wirewarden.toml` file sits next to `wirewarden.exe`, it is picked up automatically on double-click.
+Generate a default `wirewarden.toml` with `wirewarden init-config --output wirewarden.toml`. When launching `wirewarden.exe` by double-clicking on Windows or running `wirewarden serve` without `--config`, Wirewarden automatically loads `wirewarden.toml` from its current working directory if present.
+
+Under the Linux systemd service (`WorkingDirectory=/var/lib/wirewarden`), place your config at `/var/lib/wirewarden/wirewarden.toml` (readable by the `wirewarden` user), or pass an explicit path such as `--config /etc/wirewarden/wirewarden.toml` in a `sudo systemctl edit wirewarden` drop-in.
 
 ```toml
 active_lan_discovery = false

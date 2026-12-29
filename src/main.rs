@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -166,6 +166,18 @@ fn load_config(path: Option<&PathBuf>) -> Result<Config, Box<dyn std::error::Err
     }
 }
 
+fn resolve_serve_config_path(explicit: Option<&Path>, cwd: &Path) -> Option<PathBuf> {
+    if let Some(path) = explicit {
+        return Some(path.to_path_buf());
+    }
+    let candidate = cwd.join("wirewarden.toml");
+    if candidate.is_file() {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
 fn build_sink(
     config: &Config,
     format: OutputFormat,
@@ -215,18 +227,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let command = match cli.command {
         Some(cmd) => cmd,
         None => {
-            let default_cfg_path = PathBuf::from("wirewarden.toml");
-            let config = if default_cfg_path.exists() {
-                Some(default_cfg_path)
-            } else {
-                None
-            };
             let port = find_free_loopback_port(8080, 8095);
             Command::Serve {
                 db: PathBuf::from("wirewarden.db"),
                 host: "127.0.0.1".to_string(),
                 port,
-                config,
+                config: None,
                 interface: None,
                 no_promisc: false,
                 open: true,
@@ -335,7 +341,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .into(),
                 );
             }
-            let cfg = load_config(config.as_ref())?;
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let effective_config = resolve_serve_config_path(config.as_deref(), &cwd);
+            let cfg = load_config(effective_config.as_ref())?;
             let effective_auth_token =
                 auth_token.or_else(|| std::env::var("WIREWARDEN_AUTH_TOKEN").ok());
             let runtime = tokio::runtime::Runtime::new()?;
@@ -436,5 +444,59 @@ fn main() -> ExitCode {
             eprintln!("error: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "wirewarden-main-test-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn resolve_serve_config_prefers_explicit_path() {
+        let dir = make_temp_dir("explicit");
+        let cwd_cfg = dir.join("wirewarden.toml");
+        fs::write(&cwd_cfg, "").expect("write cwd config");
+
+        let explicit = dir.join("custom.toml");
+        let resolved = resolve_serve_config_path(Some(&explicit), &dir);
+        assert_eq!(resolved, Some(explicit));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_serve_config_autoloads_cwd_wirewarden_toml() {
+        let dir = make_temp_dir("autoload");
+        assert_eq!(resolve_serve_config_path(None, &dir), None);
+
+        let cwd_cfg = dir.join("wirewarden.toml");
+        fs::write(&cwd_cfg, "").expect("write cwd config");
+        assert_eq!(resolve_serve_config_path(None, &dir), Some(cwd_cfg));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resolve_serve_config_ignores_directory_named_wirewarden_toml() {
+        let dir = make_temp_dir("dir-only");
+        fs::create_dir(dir.join("wirewarden.toml")).expect("create dir");
+        assert_eq!(resolve_serve_config_path(None, &dir), None);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

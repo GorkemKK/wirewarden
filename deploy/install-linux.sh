@@ -115,4 +115,11 @@ Next step:
 Optional: check status and logs with:
   sudo systemctl status wirewarden
   sudo journalctl -u wirewarden -f
+
+Optional: customize settings by placing a config file at:
+  /var/lib/wirewarden/wirewarden.toml
+
+Optional: enable live packet capture on an interface (e.g. eth0):
+  sudo systemctl edit wirewarden
+  (see the drop-in example in ${SERVICE_DST})
 EOF
